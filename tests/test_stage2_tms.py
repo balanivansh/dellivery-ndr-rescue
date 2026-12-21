@@ -201,27 +201,29 @@ def test_sliding_window_is_independent_per_key(monkeypatch):
 
 def test_failed_write_is_audited_and_can_be_retried(db_path):
     keys = []
+    with get_connection(db_path) as conn:
+        upsert_ndr_event(conn, event("123"))
 
     def handler(request):
         keys.append(request.headers["Idempotency-Key"])
-        assert request.url.path == "/v1/webhooks"
+        assert request.url.path == "/v1/shipments/123/opt-out"
         status = 503 if len(keys) == 1 else 200
-        return httpx.Response(status, json={"registered": status == 200})
+        return httpx.Response(status, json={"opted_out": status == 200})
 
     async def run():
         async with client_for(handler, db_path=db_path, max_retries=0) as client:
             with pytest.raises(httpx.HTTPStatusError):
-                await client.register_webhook("https://example.test/webhook")
+                await client.record_opt_out("123")
             with get_connection(db_path) as conn:
                 row = conn.execute("SELECT attempts, response_status, succeeded FROM tms_write_audit").fetchone()
                 assert tuple(row) == (1, 503, 0)
-            assert await client.register_webhook("https://example.test/webhook") == {"registered": True}
+            assert await client.record_opt_out("123") == {"opted_out": True}
 
     asyncio.run(run())
     assert len(keys) == 2 and keys[0] == keys[1]
     with get_connection(db_path) as conn:
         rows = conn.execute("SELECT awb, attempts, response_status, succeeded FROM tms_write_audit").fetchall()
-        assert [tuple(row) for row in rows] == [(None, 1, 200, 1)]
+        assert [tuple(row) for row in rows] == [("123", 1, 200, 1)]
 
 
 def test_stage1_audit_migration_preserves_rows(db_path):

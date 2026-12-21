@@ -13,7 +13,7 @@ def upsert_ndr_event(
     conn: sqlite3.Connection, event_dict: dict, source: str = "poller"
 ) -> bool:
     """Return True when the AWB receives its first ingestion timeline entry."""
-    if source not in {"poller", "webhook"}:
+    if source not in {"poller", "webhook", "eval"}:
         raise ValueError("Invalid NDR source")
 
     fields = (
@@ -40,6 +40,13 @@ def upsert_ndr_event(
     columns = ", ".join(values)
     placeholders = ", ".join("?" for _ in values)
     updates = ", ".join(f"{column}=excluded.{column}" for column in values if column != "awb")
+    if "status" in values:
+        updates = updates.replace(
+            "status=excluded.status",
+            """status=CASE WHEN shipments.status IN
+               ('rescued_reattempt','rescued_address','rescued_prepaid','rto_confirmed','opted_out')
+               THEN shipments.status ELSE excluded.status END""",
+        )
     conn.execute(
         f"""INSERT INTO shipments ({columns}) VALUES ({placeholders})
         ON CONFLICT(awb) DO UPDATE SET {updates}, updated_at=CURRENT_TIMESTAMP""",

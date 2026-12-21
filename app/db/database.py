@@ -26,7 +26,7 @@ def get_connection(db_path: Path | str | None = None) -> Iterator[sqlite3.Connec
 
 AUDIT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS tms_write_audit (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, awb TEXT REFERENCES shipments(awb),
+    id INTEGER PRIMARY KEY AUTOINCREMENT, awb TEXT REFERENCES shipments(awb) DEFAULT NULL,
     action TEXT NOT NULL, idempotency_key TEXT NOT NULL UNIQUE,
     request_payload_json TEXT, response_status INTEGER, response_body_json TEXT,
     attempts INTEGER NOT NULL DEFAULT 0, succeeded INTEGER NOT NULL DEFAULT 0,
@@ -84,7 +84,7 @@ def init_db(db_path: Path | str | None = None) -> None:
         connection.execute("BEGIN IMMEDIATE")
         columns = connection.execute("PRAGMA table_info(tms_write_audit)").fetchall()
         if any(column["name"] == "awb" and column["notnull"] for column in columns):
-            # Stage 1 required an AWB. Webhook and sandbox writes have none.
+            # Rebuild legacy tables with the same nullable foreign key as fresh databases.
             connection.execute("ALTER TABLE tms_write_audit RENAME TO tms_write_audit_stage1")
             connection.execute(AUDIT_SCHEMA)
             connection.execute("""INSERT INTO tms_write_audit

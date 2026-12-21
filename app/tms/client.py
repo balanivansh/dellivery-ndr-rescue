@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from app.db.database import get_connection
+from app.db.timeline import record_event
 from app.tms.rate_limiter import RateLimiter, rate_limiter
 from config.settings import settings
 
@@ -44,6 +45,8 @@ class TMSClient:
     def __init__(
         self,
         *,
+        api_key: str | None = None,
+        conversation_id: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         limiter: RateLimiter | None = None,
         db_path: Path | str | None = None,
@@ -54,6 +57,8 @@ class TMSClient:
             raise ValueError("Invalid TMS retry settings")
         self.limiter = limiter if limiter is not None else rate_limiter
         self.db_path = db_path
+        self.api_key = api_key
+        self.conversation_id = conversation_id
         self.max_retries = max_retries
         self.base_delay = base_delay
         self._http = httpx.AsyncClient(
@@ -73,10 +78,15 @@ class TMSClient:
         delay = self.base_delay * 2**retry_index
         return delay + random.uniform(0, delay / 2)
 
+    def _effective_key(self, override):
+        if override is not None:
+            return override
+        return settings.tms_api_key if self.api_key is None else self.api_key
+
     async def _request(self, method, path, *, api_key, params=None, payload=None,
                        idempotency_key=None, record_outcome=None):
-        key = settings.tms_api_key if api_key is None else api_key
-        headers = {"X-API-Key": key}
+        key = self._effective_key(api_key)
+        headers = {"X-API-Key": key, "Authorization": f"Bearer {key}" if key else "Bearer"}
         if idempotency_key is not None:
             headers["Idempotency-Key"] = idempotency_key
         for retry_index in range(self.max_retries + 1):
@@ -113,15 +123,27 @@ class TMSClient:
 
     async def _write(self, path, action, payload, api_key, awb=None):
         # Non-shipment writes use a credential scope because they have no AWB.
-        scope = awb or sha256((api_key if api_key is not None else settings.tms_api_key).encode()).hexdigest()[:16]
-        digest = sha256(_json([scope, action, payload]).encode()).hexdigest()[:16]
+        credential = sha256(self._effective_key(api_key).encode()).hexdigest()
+        scope = awb or credential[:16]
+        key_parts = [scope, action, payload]
+        if self._effective_key(api_key) != settings.tms_api_key:
+            key_parts.append(credential)
+        digest = sha256(_json(key_parts).encode()).hexdigest()[:16]
         key = f"ndr-{quote(scope, safe='')}-{action}-{digest}"
+        if awb is None:
+            # These endpoints have no local shipment to audit. TMS still deduplicates retries.
+            return await self._request("POST", path, api_key=api_key, payload=payload,
+                                       idempotency_key=key)
         with get_connection(self.db_path) as conn:
             cached = conn.execute(
                 "SELECT response_body_json FROM tms_write_audit WHERE idempotency_key=? AND succeeded=1",
                 (key,),
             ).fetchone()
         if cached is not None:
+            if self.conversation_id:
+                with get_connection(self.db_path) as conn:
+                    record_event(conn, awb, self.conversation_id, "tms_write_succeeded",
+                                 metadata={"action": action, "cached": True}, idempotency_key=key)
             return json.loads(cached[0])
 
         def record_outcome(attempts, status, body, succeeded):
@@ -139,6 +161,14 @@ class TMSClient:
                     WHERE tms_write_audit.succeeded=0""",
                     (awb, action, key, _json(payload), status, _json(body), attempts, succeeded),
                 )
+
+                if awb and conn.execute("SELECT 1 FROM shipments WHERE awb=?", (awb,)).fetchone():
+                    record_event(
+                        conn, awb, self.conversation_id,
+                        "tms_write_succeeded" if succeeded else "tms_write_failed",
+                        metadata={"action": action, "attempts": attempts, "response_status": status},
+                        idempotency_key=key,
+                    )
 
         return await self._request(
             "POST", path, api_key=api_key, payload=payload, idempotency_key=key,

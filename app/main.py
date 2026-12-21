@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 import yaml
 from fastapi import FastAPI
 
+from app.api import chat, eval, ops
 from app.api.webhooks import router as tms_router
 from app.db.database import get_connection, init_db
 from app.db.seed import seed_brands
@@ -18,6 +19,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Dellivery NDR Rescue", lifespan=lifespan)
 app.include_router(tms_router)
+app.include_router(eval.router)
+app.include_router(chat.router)
+app.include_router(ops.router)
 
 
 @app.get("/health")

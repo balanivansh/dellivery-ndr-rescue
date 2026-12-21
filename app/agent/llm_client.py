@@ -34,6 +34,16 @@ def usage_snapshot():
         return dict(_usage)
 
 
+def model_usage_snapshot():
+    counters = usage_snapshot()
+    return [
+        {"provider": model["provider"], "tier": model["tier"], "model": model["model"],
+         **{event: counters.get(f"{model['provider']}.{model['tier']}.{event}", 0)
+            for event in ("attempts", "failures", "skipped", "successes")}}
+        for model in _CONFIG["models"]
+    ]
+
+
 def _count(tier, event):
     with _lock:
         _usage[f"{tier['provider']}.{tier['tier']}.{event}"] += 1

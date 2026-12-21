@@ -1,3 +1,5 @@
+confirm_fast_path: ["yes", "ok", "haan", "हाँ", "ஆம்", "சரி"]
+
 redirect:
   en: "Can we get back to your delivery? How can I help with it?"
   hinglish: "Aapki delivery par wapas aate hain. Kaise madad karun?"

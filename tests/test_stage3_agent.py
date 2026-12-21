@@ -50,11 +50,11 @@ def decision(action, reply="", **payload):
     return {"action": action, "reply": reply, "payload": payload}
 
 
-def turn(db, cid, text, data, tms=None):
+def turn(db, cid, text, data, tms=None, *, model_calls=1):
     llm = AsyncMock()
     llm.generate.return_value = LLMResult(data, "mock", "offline", 20, 6, 0.003, False)
     result = asyncio.run(process_customer_message(db, cid, text, tms, llm, NOW))
-    llm.generate.assert_awaited_once()
+    assert llm.generate.await_count == model_calls
     return result
 
 
@@ -85,6 +85,8 @@ def test_wire_and_masked_history(db):
         assert "[ADDR_LINE_1]" in wire and "[PHONE_1]" in wire
         requests.append(wire)
         data = decision("address_update", line1="[ADDR_LINE_1]", landmark="Metro", pincode="110001")
+        if len(requests) == 2:
+            data = {**decision("address_update"), "confirm_pending": True}
         return httpx.Response(200, json={
             "candidates": [{"content": {"parts": [{"text": json.dumps(data)}]}}],
             "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 10},
@@ -96,7 +98,7 @@ def test_wire_and_masked_history(db):
             assert STREET in first["messages"][0]["text"]
             tms.update_address.assert_not_awaited()
             assert STREET not in query(db, "SELECT pending_action_json FROM conversations")[0][0]
-            return await process_customer_message(db, cid, "yes", tms, llm)
+            return await process_customer_message(db, cid, "Yes, correct", tms, llm)
 
     result = asyncio.run(run())
     assert len(requests) == 2
@@ -231,7 +233,7 @@ def test_rto_probe_once(db):
     tms = AsyncMock()
     assert "family" in turn(db, cid, "never ordered", decision("rto"), tms)["messages"][0]["text"]
     tms.confirm_rto.assert_not_awaited()
-    assert turn(db, cid, "I never ordered this", decision("rto"), tms)["status"] == "closed"
+    assert turn(db, cid, "I never ordered this", {**decision("rto"), "confirm_pending": True}, tms)["status"] == "closed"
     tms.confirm_rto.assert_awaited_once()
     assert len(query(db, "SELECT id FROM timeline_events WHERE event_type='rto_probe'")) == 1
 
@@ -256,7 +258,7 @@ def test_brand_and_confirmation(db):
     data = decision("reattempt", day_offset=2, slot="subah", confirmed=True)
     assert turn(db, cid, "parso", data, tms)["status"] == "open"
     tms.schedule_reattempt.assert_not_awaited()
-    turn(db, cid, "हाँ", decision("reattempt"), tms)
+    turn(db, cid, "हाँ", decision("reattempt"), tms, model_calls=0)
     tms.schedule_reattempt.assert_awaited_once_with("A", date="2026-12-21", slot="morning", api_key="override")
 
 
@@ -265,7 +267,7 @@ def test_prepaid(db):
     tms = AsyncMock()
     assert "link" in turn(db, cid, "pay now", decision("prepaid"), tms)["messages"][0]["text"]
     tms.switch_to_prepaid.assert_not_awaited()
-    assert turn(db, cid, "yes", decision("prepaid"), tms)["status"] == "closed"
+    assert turn(db, cid, "yes", decision("prepaid"), tms, model_calls=0)["status"] == "closed"
     tms.switch_to_prepaid.assert_awaited_once()
 
 
@@ -274,7 +276,7 @@ def test_ambiguous_rto_replies_do_not_authorize_return(db):
     tms = AsyncMock()
     data = decision("rto")
     turn(db, cid, "never ordered", data, tms)
-    assert turn(db, cid, "yes", data, tms)["status"] == "open"
+    assert turn(db, cid, "yes", data, tms, model_calls=0)["status"] == "open"
     assert "family" not in turn(db, cid, "return it", data, tms)["messages"][0]["text"]
     assert turn(db, cid, "no", data, tms)["status"] == "open"
     tms.confirm_rto.assert_not_awaited()
@@ -288,10 +290,10 @@ def test_superseded_turn_cannot_write(db):
 
     async def late_response(*args):
         await process_customer_message(db, cid, "stop", tms, llm)
-        return LLMResult(decision("prepaid"), "mock", "offline", 1, 1, 0, False)
+        return LLMResult({**decision("prepaid"), "confirm_pending": True}, "mock", "offline", 1, 1, 0, False)
 
     llm.generate.side_effect = late_response
-    result = asyncio.run(process_customer_message(db, cid, "yes", tms, llm))
+    result = asyncio.run(process_customer_message(db, cid, "Yes, correct", tms, llm))
     assert result == {"messages": [], "status": "opted_out"}
     tms.switch_to_prepaid.assert_not_awaited()
     assert query(db, "SELECT outcome_action FROM conversations")[0][0] == "opt_out"
