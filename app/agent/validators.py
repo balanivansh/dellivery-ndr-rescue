@@ -1,0 +1,66 @@
+import json
+import re
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def today_ist(now_ist=None):
+    now = now_ist or datetime.now(IST)
+    return (now.astimezone(IST) if now.tzinfo else now).date()
+
+
+def valid_dates(today):
+    days = [today + timedelta(days=i) for i in range(4)]
+    return [day.isoformat() for day in days if day.weekday() != 6]
+
+
+def validate_reattempt_date(date_str=None, day_offset=None, now_ist=None):
+    today = today_ist(now_ist)
+    choices = valid_dates(today)
+    if date_str is None and type(day_offset) is int and 0 <= day_offset <= 3:
+        date_str = (today + timedelta(days=day_offset)).isoformat()
+    if date_str in choices:
+        return {"valid": True, "date": date_str}
+    try:
+        sunday = date.fromisoformat(date_str).weekday() == 6
+    except (ValueError, TypeError):
+        sunday = False
+    return {"valid": False, "error": "sunday" if sunday else "invalid_date",
+            "suggestions": choices[:3]}
+
+
+def normalize_slot(slot):
+    for name, options in {
+        "morning": ("subah", "सुबह", "kaalai", "காலை"),
+        "afternoon": ("dopahar", "dopehar", "दोपहर", "mathiyam", "மதியம்"),
+        "evening": ("shaam", "sham", "शाम", "maalai", "மாலை"),
+    }.items():
+        if str(slot).strip().casefold() in (name, *options):
+            return name
+    return None
+
+
+async def validate_address(line1, landmark, pincode, tms_client, **auth):
+    if not re.search(r"\d", line1) or not landmark.strip():
+        return {"valid": False, "error": "incomplete_address"}
+    if not re.fullmatch(r"[1-9]\d{5}", str(pincode)):
+        return {"valid": False, "error": "unserviceable_pincode"}
+    if tms_client is None:
+        return {"valid": False, "error": "unavailable"}
+    result = await tms_client.check_pincode(str(pincode), **auth)
+    if result.get("serviceable") is not True:
+        return {"valid": False, "error": "unserviceable_pincode"}
+    return {"valid": True}
+
+
+def brand_policy(conn, brand):
+    row = conn.execute(
+        """SELECT * FROM brand_configs WHERE brand_name IN (?, 'default')
+           ORDER BY brand_name=? DESC LIMIT 1""", (brand, brand)
+    ).fetchone()
+    if row is None:
+        raise ValueError("Brand policy missing")
+    return {"tone": row["tone"], "allowed_actions": json.loads(row["allowed_actions_json"]),
+            "allowed_languages": json.loads(row["allowed_languages_json"])}

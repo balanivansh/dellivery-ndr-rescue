@@ -14,7 +14,7 @@ no_promise:
   hi: "मैं यहाँ रिफ़ंड, छूट या मुफ़्त डिलीवरी की पुष्टि नहीं कर सकता। हमारी टीम आपका अनुरोध देख सकती है।"
   ta: "இங்கே பணத்தைத் திருப்புதல், தள்ளுபடி அல்லது இலவச டெலிவரியை உறுதி செய்ய முடியாது. எங்கள் குழு உங்கள் கோரிக்கையைப் பரிசீலிக்கும்."
 unserviceable_pincode:
-  en: "We can't confirm delivery to that pincode. Our team will review the available options."
-  hinglish: "Is pincode par delivery confirm nahi kar sakte. Hamari team available options check karegi."
-  hi: "इस पिनकोड पर डिलीवरी की पुष्टि नहीं कर सकते। हमारी टीम उपलब्ध विकल्प जाँचेगी।"
-  ta: "இந்த அஞ்சல் குறியீட்டிற்கு டெலிவரியை உறுதி செய்ய முடியவில்லை. எங்கள் குழு கிடைக்கும் வழிகளைப் பரிசீலிக்கும்."
+  en: "We can't deliver to that pincode. Could you share another serviceable pincode?"
+  hinglish: "Is pincode par delivery nahi ho sakti. Koi aur serviceable pincode batayenge?"
+  hi: "इस पिनकोड पर डिलीवरी संभव नहीं है। कृपया कोई दूसरा पिनकोड बताएँ जहाँ डिलीवरी हो सके।"
+  ta: "இந்த அஞ்சல் குறியீட்டிற்கு டெலிவரி செய்ய முடியாது. சேவை உள்ள வேறு அஞ்சல் குறியீட்டைத் தர முடியுமா?"

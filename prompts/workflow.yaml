@@ -1,0 +1,54 @@
+redirect:
+  en: "Can we get back to your delivery? How can I help with it?"
+  hinglish: "Aapki delivery par wapas aate hain. Kaise madad karun?"
+  hi: "आपकी डिलीवरी पर वापस आते हैं। मैं कैसे मदद करूँ?"
+  ta: "உங்கள் டெலிவரி குறித்து எப்படி உதவலாம்?"
+dates:
+  en: "Please choose a date from {dates} and a morning, afternoon or evening slot."
+  hinglish: "{dates} mein se ek date aur subah, dopahar ya shaam ka slot chunein."
+  hi: "कृपया {dates} में से एक तारीख और सुबह, दोपहर या शाम का समय चुनें।"
+  ta: "{dates} தேதிகளில் ஒன்றையும் காலை, மதியம் அல்லது மாலையையும் தேர்வு செய்யவும்."
+reattempt:
+  en: "Try delivery again on {date} in the {slot}?"
+  hinglish: "{date} ko {slot} delivery dobara try karein?"
+  hi: "{date} को {slot} फिर से डिलीवरी की कोशिश करें?"
+  ta: "{date} அன்று {slot} மீண்டும் டெலிவரி செய்யலாமா?"
+address_update:
+  en: "Use {line1}, {landmark}, {pincode} for delivery?"
+  hinglish: "Delivery ke liye {line1}, {landmark}, {pincode} sahi hai?"
+  hi: "डिलीवरी के लिए {line1}, {landmark}, {pincode} सही है?"
+  ta: "டெலிவரிக்கு {line1}, {landmark}, {pincode} சரியா?"
+prepaid:
+  en: "Switch to prepaid? A payment link will be sent after the switch."
+  hinglish: "Prepaid kar dein? Badlav ke baad payment link bheja jayega."
+  hi: "पहले भुगतान का विकल्प चुनें? बदलाव के बाद भुगतान लिंक भेजा जाएगा।"
+  ta: "முன்பண முறைக்கு மாற்றலாமா? மாற்றிய பிறகு கட்டண இணைப்பு அனுப்பப்படும்."
+rto:
+  en: "Could someone in your family have ordered this? If you still don't want it, please confirm return to sender."
+  hinglish: "Kya ghar mein kisi ne order kiya tha? Agar nahi chahiye toh return confirm karein."
+  hi: "क्या परिवार में किसी ने ऑर्डर किया था? अगर आप इसे नहीं चाहते तो वापसी की पुष्टि करें।"
+  ta: "குடும்பத்தில் யாராவது ஆர்டர் செய்திருக்கலாமா? வேண்டாவிட்டால் திருப்பி அனுப்ப உறுதிப்படுத்தவும்."
+return_confirm:
+  en: "Should we return this shipment to the sender?"
+  hinglish: "Kya parcel wapas bhej dein?"
+  hi: "क्या पार्सल वापस भेज दें?"
+  ta: "பார்சலைத் திருப்பி அனுப்பலாமா?"
+accepted:
+  en: "Thank you. Your request has been recorded."
+  hinglish: "Shukriya. Aapki request note kar li hai."
+  hi: "धन्यवाद। आपका अनुरोध दर्ज कर लिया है।"
+  ta: "நன்றி. உங்கள் கோரிக்கை பதிவு செய்யப்பட்டது."
+unavailable:
+  en: "I couldn't verify that right now. Please try again shortly."
+  hinglish: "Abhi verify nahi ho paaya. Thodi der baad phir try karein."
+  hi: "अभी जाँच नहीं हो सकी। कृपया थोड़ी देर बाद फिर कोशिश करें।"
+  ta: "இப்போது சரிபார்க்க முடியவில்லை. சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும்."
+slots:
+  morning: {en: morning, hinglish: subah, hi: सुबह, ta: காலை}
+  afternoon: {en: afternoon, hinglish: dopahar, hi: दोपहर, ta: மதியம்}
+  evening: {en: evening, hinglish: shaam, hi: शाम, ta: மாலை}
+incomplete_address:
+  en: "Please share your house or flat number, a nearby landmark and a six-digit pincode."
+  hinglish: "House ya flat number, paas ka landmark aur 6 digit ka pincode batayein."
+  hi: "कृपया मकान या फ्लैट नंबर, पास की पहचान और छह अंकों का पिनकोड बताएँ।"
+  ta: "வீட்டு எண், அருகிலுள்ள அடையாளம், ஆறு இலக்க அஞ்சல் குறியீடு ஆகியவற்றைக் கூறவும்."

@@ -21,3 +21,7 @@ models:
     model: openai/gpt-oss-120b
     input_inr_per_million: 28.05
     output_inr_per_million: 60.35
+
+endpoints:
+  gemini: "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+  groq: "https://api.groq.com/openai/v1/chat/completions"

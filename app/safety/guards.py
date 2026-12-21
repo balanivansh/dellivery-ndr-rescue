@@ -1,0 +1,21 @@
+import re
+import unicodedata
+
+
+def is_stop_opt_out(text: str) -> bool:
+    command = unicodedata.normalize("NFKC", text).strip(" \n.,!?।").casefold()
+    return bool(re.fullmatch(
+        r"(?:please\s+)?(?:stop(?:\s+(?:all\s+)?(?:messages|messaging|texting|sms)(?: me)?)?"
+        r"|unsubscribe(?: me)?|opt[ -]?out|(?:do not|don't) (?:contact|message|text) me"
+        r"|messages? band karo|मैसेज बंद करो|संदेश बंद करें|செய்திகளை நிறுத்தவும்)(?: please)?",
+        command,
+    ))
+
+
+def contains_forbidden_promise(reply_text: str) -> bool:
+    return bool(re.search(
+        r"%\s*off|percent\s+off|discount|refund|cash[\s-]*back|free[\s-]*(?:shipping|delivery)"
+        r"|delivery (?:is |will be )?free|money back|paise wapas|muft delivery"
+        r"|छूट|रिफ़?ंड|कैशबैक|पैसे वापस|मुफ़?्त|தள்ளுபடி|இலவச|பணத்தைத் திருப்ப|கேஷ்பேக்",
+        unicodedata.normalize("NFKC", reply_text), re.I,
+    ))
