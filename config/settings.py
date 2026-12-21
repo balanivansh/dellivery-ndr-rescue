@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     tms_rate_limit_per_min: int = Field(default=30, ge=1, le=30)
     google_oauth_client_id: str = ""
     google_sheets_spreadsheet_id: str = ""
+    google_sheets_webhook_url: str = ""
+    google_sheets_webhook_token: str = ""
 
 
 settings = Settings()

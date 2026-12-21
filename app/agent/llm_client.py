@@ -39,14 +39,14 @@ def model_usage_snapshot():
     return [
         {"provider": model["provider"], "tier": model["tier"], "model": model["model"],
          **{event: counters.get(f"{model['provider']}.{model['tier']}.{event}", 0)
-            for event in ("attempts", "failures", "skipped", "successes")}}
+            for event in ("attempts", "failures", "skipped", "successes", "input_tokens", "output_tokens", "estimated_cost_inr")}}
         for model in _CONFIG["models"]
     ]
 
 
-def _count(tier, event):
+def _count(tier, event, amount=1):
     with _lock:
-        _usage[f"{tier['provider']}.{tier['tier']}.{event}"] += 1
+        _usage[f"{tier['provider']}.{tier['tier']}.{event}"] += amount
 
 
 def _parse(text):
@@ -116,5 +116,8 @@ class LLMClient:
             _count(tier, "successes")
             cost = (inputs * tier["input_inr_per_million"]
                     + outputs * tier["output_inr_per_million"]) / 1_000_000
+            _count(tier, "input_tokens", inputs)
+            _count(tier, "output_tokens", outputs)
+            _count(tier, "estimated_cost_inr", cost)
             return LLMResult(data, model, provider, inputs, outputs, cost, index > 0)
         raise LLMUnavailable("All configured tiers unavailable")

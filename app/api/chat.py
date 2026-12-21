@@ -37,7 +37,12 @@ def get_chat(awb: str):
             """SELECT text_masked AS text_display, sender, created_at FROM messages
                WHERE conversation_id=? ORDER BY id""", (cid,),
         ).fetchall()
-    return {**safe, "conversation_id": cid, "messages": [dict(message) for message in messages]}
+        conversation = conn.execute(
+            "SELECT state, resolved_at FROM conversations WHERE id=?", (cid,),
+        ).fetchone()
+    return {**safe, "conversation_id": cid,
+            "conversation": dict(conversation) if conversation else None,
+            "messages": [dict(message) for message in messages]}
 
 
 @router.post("/{conversation_id}/messages")

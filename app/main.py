@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 
 import yaml
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api import chat, eval, ops
 from app.api.webhooks import router as tms_router
@@ -31,3 +33,23 @@ def health() -> dict:
     with get_connection() as connection:
         connection.execute("SELECT 1 FROM brand_configs LIMIT 1").fetchone()
     return {"status": "ok", "model_chain_count": model_count, "db_ready": True}
+
+
+FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
+if (FRONTEND_DIST / "index.html").is_file() and (FRONTEND_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="frontend-assets")
+
+
+@app.api_route(
+    "/{spa_path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    include_in_schema=False,
+)
+def serve_frontend(spa_path: str, request: Request):
+    if spa_path.split("/", 1)[0] in {"api", "health", "assets"}:
+        raise HTTPException(404, "Not found")
+    if request.method not in {"GET", "HEAD"}:
+        raise HTTPException(405, "Method not allowed", headers={"Allow": "GET, HEAD"})
+    index = FRONTEND_DIST / "index.html"
+    if not index.is_file():
+        raise HTTPException(404, "Frontend build not found")
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})

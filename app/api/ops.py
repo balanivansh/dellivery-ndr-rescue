@@ -3,7 +3,9 @@ from datetime import datetime
 from statistics import median
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.agent.llm_client import model_usage_snapshot, usage_snapshot
@@ -11,6 +13,7 @@ from app.agent.orchestrator import _load_turn, _mask, _message, handle_no_reply
 from app.db.database import get_connection
 from app.db.timeline import record_event
 from app.safety.pii_masker import mask_text
+from app.sheets.sync import csv_lines, escalation_rows, sync_escalations
 from app.tms.client import TMSClient
 from app.tms.ingestion import poll_open_ndrs
 from app.tms.rate_limiter import rate_limiter
@@ -302,3 +305,24 @@ def update_brand(brand_name: str, payload: BrandConfig):
             (brand_name, payload.tone, json.dumps(payload.allowed_actions), json.dumps(payload.allowed_languages)),
         )
     return {"brand_name": brand_name, **payload.model_dump()}
+
+
+@router.get("/config")
+def ops_config():
+    return {"google_sign_in_enabled": bool(settings.google_oauth_client_id)}
+
+
+@router.get("/escalations.csv")
+def export_escalations():
+    return StreamingResponse(
+        csv_lines(escalation_rows()), media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="ndr-escalations.csv"'},
+    )
+
+
+@router.post("/sheets/sync")
+async def sync_sheets():
+    try:
+        return await sync_escalations(escalation_rows())
+    except httpx.HTTPError:
+        raise HTTPException(502, "Sheets sync failed. CSV download is available.") from None
