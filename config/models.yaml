@@ -1,0 +1,23 @@
+# Planning INR estimates per 1M tokens at roughly ₹85/USD; refresh before billing.
+# Free-tier quota and availability are provider-dependent. Rates represent paid usage.
+models:
+  - tier: primary
+    provider: gemini
+    model: gemini-3-flash-preview
+    input_inr_per_million: 42.5
+    output_inr_per_million: 255.0
+  - tier: backup_1
+    provider: gemini
+    model: gemini-3.1-flash-lite
+    input_inr_per_million: 21.25
+    output_inr_per_million: 127.5
+  - tier: backup_2
+    provider: groq
+    model: qwen/qwen3.8-27b
+    input_inr_per_million: 68.0
+    output_inr_per_million: 340.0
+  - tier: backup_3
+    provider: groq
+    model: openai/gpt-oss-120b
+    input_inr_per_million: 28.05
+    output_inr_per_million: 60.35

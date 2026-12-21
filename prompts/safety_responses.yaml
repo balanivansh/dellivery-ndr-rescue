@@ -1,0 +1,20 @@
+opt_out:
+  en: "Understood. We will stop these messages."
+  hinglish: "Samajh gaye. Hum ye messages band kar denge."
+  hi: "समझ गए। हम ये संदेश बंद कर देंगे।"
+  ta: "புரிந்தது. இந்தச் செய்திகளை நிறுத்துகிறோம்."
+close_politely:
+  en: "Thank you for confirming. We have noted your response."
+  hinglish: "Confirm karne ke liye shukriya. Humne aapka jawab note kar liya hai."
+  hi: "पुष्टि करने के लिए धन्यवाद। हमने आपका जवाब दर्ज कर लिया है।"
+  ta: "உறுதிப்படுத்தியதற்கு நன்றி. உங்கள் பதிலைப் பதிவு செய்துள்ளோம்."
+no_promise:
+  en: "I can't confirm a refund, discount, or free delivery here. Our team can review your request."
+  hinglish: "Main yahan refund, discount ya free delivery confirm nahi kar sakta. Hamari team aapki request dekh sakti hai."
+  hi: "मैं यहाँ रिफ़ंड, छूट या मुफ़्त डिलीवरी की पुष्टि नहीं कर सकता। हमारी टीम आपका अनुरोध देख सकती है।"
+  ta: "இங்கே பணத்தைத் திருப்புதல், தள்ளுபடி அல்லது இலவச டெலிவரியை உறுதி செய்ய முடியாது. எங்கள் குழு உங்கள் கோரிக்கையைப் பரிசீலிக்கும்."
+unserviceable_pincode:
+  en: "We can't confirm delivery to that pincode. Our team will review the available options."
+  hinglish: "Is pincode par delivery confirm nahi kar sakte. Hamari team available options check karegi."
+  hi: "इस पिनकोड पर डिलीवरी की पुष्टि नहीं कर सकते। हमारी टीम उपलब्ध विकल्प जाँचेगी।"
+  ta: "இந்த அஞ்சல் குறியீட்டிற்கு டெலிவரியை உறுதி செய்ய முடியவில்லை. எங்கள் குழு கிடைக்கும் வழிகளைப் பரிசீலிக்கும்."

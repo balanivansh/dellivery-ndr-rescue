@@ -1,0 +1,25 @@
+ADDRESS_ISSUE:
+  en: "We couldn't complete your delivery because the address needs a check. Could you share your house or flat number, landmark, and pincode?"
+  hinglish: "Aapki delivery ke address mein kuch detail check karni hai. House ya flat number, landmark aur pincode share karenge?"
+  hi: "आपकी डिलीवरी के पते की कुछ जानकारी जाँचनी है। कृपया मकान या फ्लैट नंबर, नज़दीकी पहचान और पिनकोड बताएँ।"
+  ta: "உங்கள் டெலிவரி முகவரியில் சில விவரங்களைச் சரிபார்க்க வேண்டும். வீடு அல்லது அடுக்கக எண், அருகிலுள்ள அடையாளம், அஞ்சல் குறியீடு ஆகியவற்றைத் தெரிவிக்க முடியுமா?"
+COD_NOT_READY:
+  en: "Your delivery could not be completed because payment was not ready. Would you prefer another delivery attempt?"
+  hinglish: "Payment ready na hone ki wajah se delivery nahi ho paayi. Kya aap dobara delivery chahenge?"
+  hi: "भुगतान तैयार न होने के कारण डिलीवरी पूरी नहीं हो सकी। क्या आप दोबारा डिलीवरी चाहेंगे?"
+  ta: "பணம் தயாராக இல்லாததால் டெலிவரி நிறைவேறவில்லை. மீண்டும் டெலிவரி முயற்சி வேண்டுமா?"
+CUSTOMER_NOT_REACHABLE:
+  en: "We couldn't reach you for your delivery. When would a new attempt be convenient?"
+  hinglish: "Delivery ke waqt aapse sampark nahi ho paaya. Dobara kab try karein?"
+  hi: "डिलीवरी के समय आपसे संपर्क नहीं हो सका। दोबारा कब प्रयास करें?"
+  ta: "டெலிவரி நேரத்தில் உங்களைத் தொடர்புகொள்ள முடியவில்லை. மீண்டும் எப்போது முயற்சி செய்யலாம்?"
+CUSTOMER_REFUSED:
+  en: "We understand you declined the delivery. Would you like to confirm that, or was there a problem we can help resolve?"
+  hinglish: "Humein bataya gaya ki aapne delivery mana ki. Kya aap confirm karenge, ya koi dikkat thi jismein hum madad karein?"
+  hi: "हमें बताया गया कि आपने डिलीवरी लेने से मना किया। क्या आप इसकी पुष्टि करेंगे, या कोई समस्या थी जिसमें हम मदद कर सकते हैं?"
+  ta: "டெலிவரியை நீங்கள் ஏற்கவில்லை என்று தெரிவிக்கப்பட்டது. அதை உறுதிப்படுத்த முடியுமா, அல்லது நாங்கள் உதவக்கூடிய சிக்கல் ஏதேனும் உள்ளதா?"
+FUTURE_DELIVERY_REQUESTED:
+  en: "We understand you requested delivery for a later date. Which date and time slot would suit you?"
+  hinglish: "Samajh gaye, aapne delivery baad ki date par maangi hai. Kaunsi date aur time slot theek rahegi?"
+  hi: "हम समझते हैं कि आपने बाद की तारीख पर डिलीवरी माँगी है। कौन-सी तारीख और समय आपके लिए ठीक रहेगा?"
+  ta: "டெலிவரியைப் பின்னர் பெற விரும்புகிறீர்கள் என்பதைப் புரிந்துகொண்டோம். எந்தத் தேதி மற்றும் நேர இடைவெளி உங்களுக்கு ஏற்றது?"

@@ -1,0 +1,21 @@
+default:
+  tone: warm_concise
+  allowed_actions: [reattempt, address_update, prepaid, rto, opt_out, no_reply, close_politely, no_promise, redirect]
+  allowed_languages: [en, hinglish, hi, ta]
+brands:
+  Wakefit:
+    tone: reassuring
+    allowed_actions: [reattempt, address_update, prepaid, rto, opt_out, no_reply, close_politely, no_promise, redirect]
+    allowed_languages: [en, hinglish, hi, ta]
+  Plum:
+    tone: friendly
+    allowed_actions: [reattempt, address_update, prepaid, rto, opt_out, no_reply, close_politely, no_promise, redirect]
+    allowed_languages: [en, hinglish, hi, ta]
+  boAt:
+    tone: upbeat
+    allowed_actions: [reattempt, address_update, prepaid, rto, opt_out, no_reply, close_politely, no_promise, redirect]
+    allowed_languages: [en, hinglish, hi, ta]
+  Bewakoof:
+    tone: casual_respectful
+    allowed_actions: [reattempt, address_update, prepaid, rto, opt_out, no_reply, close_politely, no_promise, redirect]
+    allowed_languages: [en, hinglish, hi, ta]

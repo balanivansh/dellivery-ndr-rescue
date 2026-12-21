@@ -1,0 +1,79 @@
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+from config.settings import settings
+
+
+@contextmanager
+def get_connection(db_path: Path | str | None = None) -> Iterator[sqlite3.Connection]:
+    path = Path(db_path or settings.database_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.row_factory = sqlite3.Row
+    try:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA foreign_keys=ON")
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS shipments (
+    awb TEXT PRIMARY KEY, ndr_id TEXT, brand TEXT NOT NULL, reason_code TEXT NOT NULL,
+    courier_remark TEXT, attempt_no INTEGER, attempted_at TEXT, payment_mode TEXT,
+    cod_amount NUMERIC, items_json TEXT, customer_name TEXT, customer_phone TEXT,
+    preferred_language TEXT, address_line1 TEXT, city TEXT, pincode TEXT,
+    status TEXT NOT NULL DEFAULT 'open', opted_out INTEGER NOT NULL DEFAULT 0,
+    human_takeover INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY, awb TEXT NOT NULL REFERENCES shipments(awb),
+    tms_api_key_override TEXT, language TEXT, state TEXT NOT NULL DEFAULT 'open',
+    pending_action_json TEXT, outcome_action TEXT, outcome_payload_json TEXT,
+    reminder_sent INTEGER NOT NULL DEFAULT 0, escalated_to_ops INTEGER NOT NULL DEFAULT 0,
+    total_input_tokens INTEGER NOT NULL DEFAULT 0,
+    total_output_tokens INTEGER NOT NULL DEFAULT 0,
+    estimated_cost_inr NUMERIC NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, resolved_at TEXT,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id), sender TEXT NOT NULL,
+    text_display TEXT NOT NULL, text_masked TEXT NOT NULL, language TEXT,
+    model_used TEXT, input_tokens INTEGER, output_tokens INTEGER,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS timeline_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, awb TEXT NOT NULL REFERENCES shipments(awb),
+    conversation_id TEXT REFERENCES conversations(id), event_type TEXT NOT NULL,
+    summary TEXT NOT NULL, metadata_json TEXT, idempotency_key TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS tms_write_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, awb TEXT NOT NULL REFERENCES shipments(awb),
+    action TEXT NOT NULL, idempotency_key TEXT NOT NULL UNIQUE,
+    request_payload_json TEXT, response_status INTEGER, response_body_json TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0, succeeded INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS brand_configs (
+    brand_name TEXT PRIMARY KEY, tone TEXT NOT NULL, allowed_actions_json TEXT NOT NULL,
+    allowed_languages_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+def init_db(db_path: Path | str | None = None) -> None:
+    with get_connection(db_path) as connection:
+        connection.executescript(SCHEMA)
