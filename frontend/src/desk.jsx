@@ -3,8 +3,8 @@ import { ArrowUpRight, Bell, ChevronRight, CirclePause, CloudUpload, Download, H
 import { api, humanize, money, timestamp, useResource } from './api'
 import { Brand, Empty, languages, Notice, reasons, Section, Status, statuses } from './components'
 
-function Drawer({ awb, close, onChange }) {
-  const { data, error, refresh } = useResource('/api/ops/shipments/' + encodeURIComponent(awb), 4000)
+function Drawer({ awb, close, refreshKey }) {
+  const { data, error } = useResource('/api/ops/shipments/' + encodeURIComponent(awb), refreshKey)
   const dialog = useRef(null)
   const [draft, setDraft] = useState('')
   const [feedback, setFeedback] = useState('')
@@ -18,7 +18,6 @@ function Drawer({ awb, close, onChange }) {
     try {
       const result = await api('/api/ops/conversations/' + encodeURIComponent(conversation.id) + '/' + path, 'POST', body)
       setFeedback(typeof success === 'function' ? success(result) : success)
-      refresh(); onChange()
       return true
     } catch (error) { setFailure(error.message); return false } finally { setBusy(false) }
   }
@@ -74,15 +73,14 @@ function Drawer({ awb, close, onChange }) {
   </dialog>
 }
 
-export default function Desk({ refreshKey, onChange }) {
+export default function Desk({ refreshKey }) {
   const [filters, setFilters] = useState({})
   const [selected, setSelected] = useState('')
   const [syncing, setSyncing] = useState(false)
   const [notice, setNotice] = useState(null)
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value))
-  const { data, error, refresh } = useResource('/api/ops/shipments?' + query, 5000)
-  const brands = useResource('/api/ops/brands').data?.brands || []
-  useEffect(() => { refresh() }, [refreshKey, refresh])
+  const { data, error } = useResource('/api/ops/shipments?' + query, refreshKey)
+  const brands = useResource('/api/ops/brands', refreshKey).data?.brands || []
   async function sync() {
     setSyncing(true); setNotice(null)
     try {
@@ -117,6 +115,6 @@ export default function Desk({ refreshKey, onChange }) {
           <td>{timestamp(row.updated_at)}</td><td><button className="icon-btn" aria-label={'View shipment ' + row.awb} onClick={() => setSelected(row.awb)}><ChevronRight size={18} /></button></td>
         </tr>)}</tbody></table></div> : !error && <Empty loading={!data}>{data ? 'No shipments match these filters' : 'Loading shipments'}</Empty>}
     </Section>
-    {selected && <Drawer key={selected} awb={selected} close={() => setSelected('')} onChange={() => { refresh(); onChange() }} />}
+    {selected && <Drawer key={selected} awb={selected} close={() => setSelected('')} refreshKey={refreshKey} />}
   </>
 }

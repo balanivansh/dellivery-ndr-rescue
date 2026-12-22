@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from app.db.database import get_connection
+from app.events import events
 
 if TYPE_CHECKING:
     from app.tms.client import TMSClient
@@ -13,7 +14,7 @@ def upsert_ndr_event(
     conn: sqlite3.Connection, event_dict: dict, source: str = "poller"
 ) -> bool:
     """Return True when the AWB receives its first ingestion timeline entry."""
-    if source not in {"poller", "webhook", "eval"}:
+    if source not in {"poller", "webhook", "eval", "dummy_e2e"}:
         raise ValueError("Invalid NDR source")
 
     fields = (
@@ -64,12 +65,19 @@ def upsert_ndr_event(
     return cursor.rowcount == 1
 
 
-async def poll_open_ndrs(client: "TMSClient", db_path: Path | str | None = None) -> dict:
+async def poll_open_ndrs(
+    client: "TMSClient", db_path: Path | str | None = None, max_pages: int | None = None
+) -> dict:
     fetched = newly_ingested = 0
-    async for event in client.iter_all_ndrs(status="open"):
-        with get_connection(db_path) as conn:
-            newly_ingested += upsert_ndr_event(conn, event, source="poller")
-        fetched += 1
+    updated_awbs = set()
+    try:
+        async for event in client.iter_all_ndrs(status="open", max_pages=max_pages):
+            with get_connection(db_path) as conn:
+                newly_ingested += upsert_ndr_event(conn, event, source="poller")
+            updated_awbs.add(event["awb"])
+            fetched += 1
+    finally:
+        events.publish({(kind, awb) for awb in updated_awbs for kind in ("chat_updated", "ops_updated")})
     return {
         "fetched": fetched,
         "newly_ingested": newly_ingested,

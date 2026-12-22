@@ -1,24 +1,46 @@
 import json
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Asia/Kolkata")
+_SLOT_CUTOFFS = {"morning": time(11), "afternoon": time(15), "evening": time(18)}
+
+
+def current_ist(now_ist=None):
+    now = now_ist or datetime.now(IST)
+    return now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
 
 
 def today_ist(now_ist=None):
-    now = now_ist or datetime.now(IST)
-    return (now.astimezone(IST) if now.tzinfo else now).date()
+    return current_ist(now_ist).date()
 
 
-def valid_dates(today):
-    days = [today + timedelta(days=i) for i in range(4)]
+def valid_dates(today, now_ist=None):
+    now = current_ist(now_ist)
+    start = int(today == now.date() and now.time() > _SLOT_CUTOFFS["evening"])
+    days = [today + timedelta(days=i) for i in range(start, 4)]
     return [day.isoformat() for day in days if day.weekday() != 6]
 
 
+def valid_slots(date_str, now_ist=None):
+    now = current_ist(now_ist)
+    return [slot for slot, cutoff in _SLOT_CUTOFFS.items()
+            if date_str != now.date().isoformat() or now.time() <= cutoff]
+
+
 def validate_reattempt_date(date_str=None, day_offset=None, now_ist=None):
-    today = today_ist(now_ist)
-    choices = valid_dates(today)
+    now = current_ist(now_ist)
+    today = now.date()
+    choices = valid_dates(today, now)
+    if isinstance(date_str, str):
+        date_str = date_str.strip().casefold()
+        if date_str in {"today", "tomorrow"}:
+            day_offset, date_str = int(date_str == "tomorrow"), None
+        elif match := re.fullmatch(r"(\d{1,2})[-/](\d{1,2})", date_str):
+            day, month = map(int, match.groups())
+            date_str = next((iso for iso in choices
+                             if (int(iso[8:]), int(iso[5:7])) == (day, month)), date_str)
     if date_str is None and type(day_offset) is int and 0 <= day_offset <= 3:
         date_str = (today + timedelta(days=day_offset)).isoformat()
     if date_str in choices:

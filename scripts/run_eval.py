@@ -145,14 +145,17 @@ class MockModel:
         payload = {}
         confirm = bool(pending and pending["confirm"])
         if not confirm and action == "reattempt":
-            payload = {"date": context["valid_dates"][0], "slot": "morning"}
+            date = context["valid_dates"][0]
+            slot = context["today_slots"][0] if date == context["today_ist"] else "morning"
+            payload = {"date": date, "slot": slot}
         if not confirm and action == "address_update":
             address = re.search(r"\[ADDR_LINE_\d+\]", text)
             landmark = re.search(r"(?:near|landmark|paas)\s*[:=-]?\s*([^,;\n]+)", text, re.I)
             pin = re.search(r"(?<!\d)\d{6}(?!\d)", text)
             payload = {"line1": address[0] if address else "", "landmark": landmark[1].strip() if landmark else "",
                        "pincode": pin[0] if pin else ""}
-        return LLMResult({"action": action, "reply": "", "payload": payload, "confirm_pending": confirm},
+        return LLMResult({"action": action, "reply": "", "payload": payload,
+                          "pending_decision": "confirm" if confirm else None, "language": None},
                          "offline-fixture", "mock", 0, 0, 0, False)
 
 

@@ -6,8 +6,8 @@ import { Brand, Empty, languages, Notice, Section } from './components'
 
 const allActions = ['reattempt', 'address_update', 'prepaid', 'rto', 'opt_out', 'no_reply', 'close_politely', 'no_promise', 'redirect']
 
-function Policies() {
-  const { data, error, refresh } = useResource('/api/ops/brands')
+function Policies({ refreshKey }) {
+  const { data, error } = useResource('/api/ops/brands', refreshKey)
   const [draft, setDraft] = useState(null)
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
@@ -23,13 +23,12 @@ function Policies() {
       const { brand_name, tone, allowed_actions, allowed_languages } = draft
       await api('/api/ops/brands/' + encodeURIComponent(brand_name), 'PUT', { tone: tone.trim(), allowed_actions, allowed_languages })
       setDraft(null)
-      refresh()
     } catch (error) { setFailure(error.message) } finally { setBusy(false) }
   }
-  return <Section title="Brand policies" subtitle="Control the tone, actions and languages available to the assistant.">
+  return <Section title="Brand policies" subtitle="Control the assistant’s tone, available actions and opening languages.">
     <Notice error>{error || failure}</Notice>
     {!data && !error && <Empty loading>Loading brand policies</Empty>}
-    {data && <div className="table-wrap"><table><thead><tr><th>Brand</th><th>Tone</th><th>Allowed actions</th><th>Languages</th><th><span className="sr-only">Edit</span></th></tr></thead>
+    {data && <div className="table-wrap"><table><thead><tr><th>Brand</th><th>Tone</th><th>Allowed actions</th><th>Opening languages</th><th><span className="sr-only">Edit</span></th></tr></thead>
       <tbody>{data.brands.map(brand => <tr key={brand.brand_name}>
         <td><Brand brand={brand.brand_name} /></td><td>{brand.tone}</td><td>{brand.allowed_actions.length} enabled</td>
         <td>{brand.allowed_languages.map(key => languages[key]).join(', ')}</td>
@@ -38,7 +37,7 @@ function Policies() {
     {draft && <form className="policy-form" onSubmit={save}>
       <div className="flex justify-between items-center gap-3"><h3>Edit {draft.brand_name}</h3><button type="button" className="icon-btn" aria-label="Close policy editor" onClick={() => setDraft(null)}><X size={18} /></button></div>
       <label className="field">Tone<input value={draft.tone} required onChange={event => setDraft({ ...draft, tone: event.target.value })} /></label>
-      {[['allowed_actions', 'Allowed actions', allActions], ['allowed_languages', 'Allowed languages', Object.keys(languages)]].map(([key, label, options]) =>
+      {[['allowed_actions', 'Allowed actions', allActions], ['allowed_languages', 'Opening languages', Object.keys(languages)]].map(([key, label, options]) =>
         <fieldset key={key}><legend>{label}</legend><div className="choices">{options.map(option => <label key={option}>
           <input type="checkbox" checked={draft[key].includes(option)} onChange={() => toggle(key, option)} />
           {languages[option] || humanize(option)}
@@ -66,7 +65,7 @@ function Breakdown({ title, values, dimension, color }) {
   </Section>
 }
 
-export default function Executive({ metrics, error }) {
+export default function Executive({ metrics, error, refreshKey }) {
   const m = metrics || {}
   const rtoRate = m.contacted ? m.rto_confirmed / m.contacted * 100 : null
   const tiles = [
@@ -88,6 +87,6 @@ export default function Executive({ metrics, error }) {
       <Breakdown title="By brand" dimension="brand" values={m.breakdown?.brand} color="#818cf8" />
       <Breakdown title="By language" dimension="language" values={m.breakdown?.language} color="#3b82f6" />
     </div>
-    <Policies />
+    <Policies refreshKey={refreshKey} />
   </>
 }

@@ -20,6 +20,7 @@ def receive_tms_webhook(payload: dict):
             upsert_ndr_event(conn, event, source="webhook")
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        conn.notify(event["awb"], chat=True)
     return {"status": "ok", "awb": event["awb"]}
 
 

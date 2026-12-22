@@ -3,6 +3,7 @@ import json
 _SUMMARIES = {
     "ndr_ingested": "NDR ingested",
     "conversation_started": "Conversation started",
+    "conversation_reopened": "Customer reopened the conversation",
     "customer_message": "Customer message received",
     "agent_reply": "Automated reply sent",
     "pincode_checked": "Pincode serviceability checked",
@@ -17,6 +18,11 @@ _SUMMARIES = {
     "human_agent_reply": "Desk agent reply sent",
     "tms_write_succeeded": "TMS accepted the shipment update",
     "tms_write_failed": "TMS shipment update failed",
+    "prepaid_link_pending": "Prepaid enabled, awaiting official payment link",
+}
+_CHAT_UPDATES = {
+    "conversation_started", "conversation_reopened", "customer_message", "agent_reply",
+    "human_agent_reply", "human_takeover_toggled", "reminder_sent", "escalated_to_ops",
 }
 
 
@@ -29,3 +35,7 @@ def record_event(conn, awb, conversation_id, kind, *, metadata=None, idempotency
         (awb, conversation_id, kind, _SUMMARIES.get(kind, kind.replace("_", " ").capitalize()),
          json.dumps(metadata) if metadata is not None else None, idempotency_key),
     )
+    if kind in _CHAT_UPDATES:
+        conn.notify(awb, chat=True)
+    elif kind in {"tms_write_succeeded", "tms_write_failed", "prepaid_link_pending"}:
+        conn.notify(awb)

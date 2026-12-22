@@ -1,6 +1,7 @@
 import json
 import re
 import unicodedata
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -8,7 +9,8 @@ import yaml
 
 from app.agent.llm_client import LLMClient, LLMUnavailable
 from app.agent.validators import (
-    brand_policy, normalize_slot, today_ist, valid_dates, validate_address, validate_reattempt_date,
+    brand_policy, current_ist, normalize_slot, valid_dates, valid_slots, validate_address,
+    validate_reattempt_date,
 )
 from app.db.database import get_connection
 from app.db.timeline import record_event
@@ -26,10 +28,13 @@ def _load(name):
 
 _OPENERS = _load("openers")
 _WORKFLOW = _load("workflow")
-_CONFIRM_FAST_PATH = frozenset(_WORKFLOW["confirm_fast_path"])
 _COPY = {**_WORKFLOW, **_load("safety_responses"), **_load("reminders")}
 _WRITES = {"reattempt", "address_update", "prepaid", "rto"}
 _DENY = re.compile(r"never ordered|did(?:n't| not) order|order nahi kiya|ऑर्डर नहीं किया|ஆர்டர் செய்யவில்லை", re.I)
+_EARLIEST = re.compile(
+    r"\b(?:asap|earliest|urgent(?:ly)?|fast(?:er|est)?|quick(?:ly|est)?|jaldi|jald)\b"
+    r"|as soon as possible|जल्दी|जल्द|तुरंत|விரைவாக|சீக்கிரம்", re.I
+)
 
 
 def _load_turn(conn, cid):
@@ -43,15 +48,16 @@ def _load_turn(conn, cid):
     return dict(row)
 
 
-def _event(conn, row, kind, metadata=None):
-    record_event(conn, row["awb"], row.get("id"), kind, metadata=metadata)
+def _event(conn, row, kind, metadata=None, *, idempotency_key=None):
+    record_event(conn, row["awb"], row.get("id"), kind, metadata=metadata,
+                 idempotency_key=idempotency_key)
 
 
 def _mask(row, text):
     return mask_text(text, row["customer_phone"], row["address_line1"])
 
 
-def _message(conn, row, sender, text, masked, result=None, *, metadata=None):
+def _message(conn, row, sender, text, masked, result=None, *, metadata=None, idempotency_key=None):
     message_id = conn.execute(
         """INSERT INTO messages(conversation_id,sender,text_display,text_masked,language,
            model_used,input_tokens,output_tokens) VALUES(?,?,?,?,?,?,?,?)""",
@@ -59,7 +65,8 @@ def _message(conn, row, sender, text, masked, result=None, *, metadata=None):
          result.input_tokens if result else 0, result.output_tokens if result else 0),
     ).lastrowid
     events = {"customer": "customer_message", "agent": "agent_reply", "human_agent": "human_agent_reply"}
-    _event(conn, row, events[sender], {"message_id": message_id, **(metadata or {})})
+    _event(conn, row, events[sender], {"message_id": message_id, **(metadata or {})},
+           idempotency_key=idempotency_key)
     return message_id
 
 
@@ -76,6 +83,14 @@ def _language(policy, preferred):
     if not allowed:
         raise ValueError("No supported language enabled")
     return preferred if preferred in allowed else "en" if "en" in allowed else allowed[0]
+
+
+def _script_language(text):
+    letters = "".join(char for char in text if char.isalpha())
+    if re.search(r"[\u0900-\u097f]", letters):
+        return "hi"
+    if re.search(r"[\u0b80-\u0bff]", letters):
+        return "ta"
 
 
 def start_conversation(db_path, awb, tms_api_key_override=None, *, reuse_existing=False):
@@ -154,23 +169,32 @@ def _finish(conn, row, action, reply, *, result=None, pending=None, outcome=None
             "status": "closed" if closed else "open"}
 
 
-def _context(conn, row, policy, today, pending):
+def _context(conn, row, policy, now, pending):
     history = conn.execute(
         """SELECT sender,text_masked FROM messages WHERE conversation_id=?
-           ORDER BY id DESC LIMIT 8""", (row["id"],)
+           AND id > COALESCE((
+               SELECT json_extract(metadata_json, '$.after_message_id') FROM timeline_events
+               WHERE conversation_id=? AND event_type='conversation_reopened' ORDER BY id DESC LIMIT 1
+           ), 0)
+           ORDER BY id DESC LIMIT 8""", (row["id"], row["id"])
     ).fetchall()
     context = {
-        **policy, "language": row["language"], "brand": row["brand"], "city": row["city"],
+        "tone": policy["tone"], "allowed_actions": policy["allowed_actions"],
+        "language": row["language"], "brand": row["brand"], "city": row["city"],
         "item": _item(row), "cod_amount": row["cod_amount"], "reason_code": row["reason_code"],
-        "today_ist": today.isoformat(), "valid_dates": valid_dates(today),
+        "today_ist": now.date().isoformat(), "valid_dates": valid_dates(now.date(), now),
+        "today_slots": valid_slots(now.date().isoformat(), now),
         "pending": pending and {
             "action": pending["action"], "confirm": pending["confirm"], "probe": pending.get("probe", False),
-            "payload": {key: _mask(row, value)[0] for key, value in pending.get("payload", {}).items()
+            "payload": {key: mask_text(value, row["customer_phone"], row["address_line1"],
+                                       detect_addresses=False)[0]
+                        for key, value in pending.get("payload", {}).items()
                         if isinstance(value, str)},
         },
-        "turns": [{"sender": msg["sender"], "text": msg["text_masked"]} for msg in reversed(history)],
+        "turns": [{"sender": msg["sender"], "text": msg["text_masked"]}
+                  for msg in reversed(history)],
     }
-    for key in ("brand", "city", "item", "tone"):
+    for key in ("brand", "city", "item", "reason_code", "tone"):
         context[key] = _mask(row, context[key] or "")[0]
     return context
 
@@ -192,9 +216,31 @@ async def _execute(client, row, action, payload, auth):
     elif action == "address_update":
         await client.update_address(awb, **payload, **auth)
     elif action == "prepaid":
-        await client.switch_to_prepaid(awb, **auth)
+        return await client.switch_to_prepaid(awb, **auth)
     else:
         await client.confirm_rto(awb, **payload, **auth)
+
+
+def _payment_link(response):
+    if not isinstance(response, dict):
+        return None
+    for data in (response, response.get("data")):
+        if not isinstance(data, dict):
+            continue
+        for key in ("payment_link", "url"):
+            link = data.get(key)
+            if not isinstance(link, str):
+                continue
+            link = link.strip()
+            if any(char.isspace() for char in link):
+                continue
+            try:
+                parsed = urlsplit(link)
+                if parsed.scheme in {"https", "http"} and parsed.hostname:
+                    return link
+            except ValueError:
+                continue
+    return None
 
 
 def _address_parts(fields, previous, vault, message_id, masked):
@@ -213,28 +259,49 @@ def _address_parts(fields, previous, vault, message_id, masked):
     return parts, source
 
 
+def _same_pending_payload(pending, fields, now, vault, previous_vault):
+    saved = pending["payload"]
+    fields = dict(fields)
+    if pending["action"] == "reattempt":
+        if "date" in fields or "day_offset" in fields:
+            date = validate_reattempt_date(fields.pop("date", None), fields.pop("day_offset", None), now)
+            fields["date"] = date.get("date")
+        if "slot" in fields:
+            fields["slot"] = normalize_slot(fields["slot"])
+    elif pending["action"] == "address_update" and vault:
+        token = fields.get("line1", saved.get("line1"))
+        if not isinstance(token, str) or vault.get(token) != previous_vault.get(saved.get("line1")):
+            return False
+    return all(key in saved and saved[key] == value for key, value in fields.items())
+
+
 async def process_customer_message(db_path, conversation_id, text, tms_client=None,
-                                   llm_client=None, now_ist=None):
-    today = today_ist(now_ist)
+                                   llm_client=None, now_ist=None, *, client_message_id=None):
+    now = current_ist(now_ist)
+    normalized = unicodedata.normalize("NFKC", text).strip().casefold()
+    script_language = _script_language(normalized)
     stop = is_stop_opt_out(text)
     with get_connection(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = _load_turn(conn, conversation_id)
+        if client_message_id and conn.execute(
+            """SELECT 1 FROM timeline_events WHERE conversation_id=?
+               AND event_type='customer_message' AND idempotency_key=?""",
+            (conversation_id, client_message_id),
+        ).fetchone():
+            return {"status": "duplicate", "messages": []}
         blocked = _blocked(row)
         if blocked in {"opted_out", "closed"} and not (stop and blocked == "closed"):
             return {"status": blocked, "messages": []}
         policy = brand_policy(conn, row["brand"])
-        preferred = row["language"]
-        if re.search(r"[\u0900-\u097f]", text):
-            preferred = "hi"
-        elif re.search(r"[\u0b80-\u0bff]", text):
-            preferred = "ta"
-        elif re.search(r"\b(?:mujhe|chahiye|nahi|kal|parso|subah|shaam|haan)\b", text, re.I):
-            preferred = "hinglish"
-        lang = row["language"] = _language(policy, preferred)
+        lang = row["language"] = script_language or row["language"] or "en"
+        conn.execute(
+            "UPDATE conversations SET language=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (lang, conversation_id),
+        )
         auth = {"api_key": row["tms_api_key_override"]} if row["tms_api_key_override"] is not None else {}
         masked, vault = _mask(row, text)
-        mid = _message(conn, row, "customer", text, masked)
+        mid = _message(conn, row, "customer", text, masked, idempotency_key=client_message_id)
         if blocked == "human_takeover" and not stop:
             return {"messages": [], "status": blocked}
         if stop:
@@ -243,10 +310,7 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
         else:
             pending = json.loads(row["pending_action_json"] or "null")
             previous_vault = _restore(conn, row, pending)
-            normalized = unicodedata.normalize("NFKC", text).strip().casefold()
-            fast_confirm = bool(pending and pending["confirm"] and normalized in _CONFIRM_FAST_PATH)
-            if not fast_confirm:
-                context = _context(conn, row, policy, today, pending)
+            context = _context(conn, row, policy, now, pending)
             probed = conn.execute(
                 "SELECT 1 FROM timeline_events WHERE conversation_id=? AND event_type='rto_probe'",
                 (conversation_id,),
@@ -261,26 +325,41 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
                     _event(conn, row, "opt_out_sync_failed")
         return response
 
-    result = None
-    if not fast_confirm:
-        try:
-            if llm_client is None:
-                async with LLMClient() as client:
-                    result = await client.generate(_SYSTEM, context)
-            else:
-                result = await llm_client.generate(_SYSTEM, context)
-        except LLMUnavailable:
-            pass
+    try:
+        if llm_client is None:
+            async with LLMClient(db_path=db_path, conversation_id=conversation_id) as client:
+                result = await client.generate(_SYSTEM, context)
+        elif isinstance(llm_client, LLMClient):
+            result = await llm_client.generate(_SYSTEM, context, db_path=db_path,
+                                               conversation_id=conversation_id)
+        else:
+            result = await llm_client.generate(_SYSTEM, context)
+    except LLMUnavailable:
+        result = None
+    model_language = result.data.get("language") if result else None
+    if (not script_language and any(char.isalpha() for char in normalized)
+            and isinstance(model_language, str) and model_language in _COPY["redirect"]):
+        lang = row["language"] = model_language
 
     def log(kind, **metadata):
         with get_connection(db_path) as conn:
             _event(conn, row, kind, metadata)
 
     def save(action, template=None, *, outcome=None, keep=None, display_vault=None,
-             shipment_status=None, **kwargs):
+             shipment_status=None, delivered_address=None, confirmation_address=None, **kwargs):
         reply = _COPY[template or action][lang].format(**kwargs)
+        display = unmask_for_customer_or_tms(reply, display_vault or {})
+        masked_reply = (
+            mask_text(display, row["customer_phone"], confirmation_address, detect_addresses=False)[0]
+            if confirmation_address else _mask(row, reply)[0]
+        )
         with get_connection(db_path) as conn:
             conn.execute("BEGIN IMMEDIATE")
+            if delivered_address:
+                conn.execute(
+                    """UPDATE shipments SET address_line1=?, pincode=?, updated_at=CURRENT_TIMESTAMP
+                       WHERE awb=?""", (*delivered_address, row["awb"]),
+                )
             status = _turn_status(conn, conversation_id, mid)
             if status:
                 return {"messages": [], "status": status}
@@ -289,61 +368,84 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
                     """UPDATE shipments SET status=?, updated_at=CURRENT_TIMESTAMP
                        WHERE awb=? AND opted_out=0""", (shipment_status, row["awb"]),
                 )
-            return _finish(conn, row, action, unmask_for_customer_or_tms(reply, display_vault or {}),
-                           result=result, pending=keep, outcome=outcome, masked=_mask(row, reply)[0])
+            conn.execute("UPDATE messages SET language=? WHERE id=?", (lang, mid))
+            return _finish(conn, row, action, display, result=result, pending=keep, outcome=outcome,
+                           masked=masked_reply)
 
-    if fast_confirm:
-        if pending.get("probe"):
-            return save("redirect")
-        action, fields, confirmed = pending["action"], {}, True
-    else:
-        if result is None:
-            return save("unavailable", keep=pending)
-        data = result.data
-        action, fields = data["action"], data["payload"]
-        if contains_forbidden_promise(data["reply"]) or action == "no_promise":
-            return save("no_promise")
-        if action == "close_politely":
-            return save(action, outcome={})
-        if _DENY.search(masked):
-            action = "rto"
-        confirmed = bool(
-            pending and pending["confirm"] and data["action"] == action == pending["action"]
-            and data.get("confirm_pending") is True and not fields and "?" not in normalized
-        )
+    if result is None:
+        return save("unavailable", keep=pending)
+    data = result.data
+    action, fields = data["action"], data["payload"]
+    if contains_forbidden_promise(data["reply"]) or action == "no_promise":
+        return save("no_promise", keep=pending)
+    if action == "close_politely":
+        return save(action, outcome={})
+    decision = data.get("pending_decision")
+    if "pending_decision" not in data and data.get("confirm_pending") is True:
+        decision = "confirm"
+    awaiting_confirmation = pending and pending["confirm"]
+    if awaiting_confirmation and decision == "reject":
+        return save("pending_rejected")
+    if _DENY.search(masked):
+        action = "rto"
+    same_action = awaiting_confirmation and data["action"] == action == pending["action"]
+    unchanged = same_action and _same_pending_payload(pending, fields, now, vault, previous_vault)
+    confirmed = unchanged and decision == "confirm"
+    earliest_requested = action == "reattempt" and not confirmed and _EARLIEST.search(normalized)
+    if same_action and unchanged and decision != "modify" and not confirmed and not earliest_requested:
+        return save("redirect", keep=pending)
+    if awaiting_confirmation and action == "redirect":
+        return save("redirect", keep=pending)
     if action not in policy["allowed_actions"] or action not in _WRITES:
-        return save("redirect")
+        partial_reattempt = pending and pending["action"] == "reattempt" and not pending["confirm"]
+        return save("redirect", keep=pending if partial_reattempt else None)
 
     previous = pending if pending and pending["action"] == action else {}
-    if previous.get("confirm") and not confirmed and not fields:
+    if previous.get("confirm") and not confirmed and not fields and not earliest_requested:
         return save("redirect")
     parts = dict(previous.get("payload", {}))
     source = previous.get("source_id")
     display_vault = previous_vault
     template = action
     if action == "reattempt":
-        if not confirmed:
+        validation_now = current_ist(now_ist)
+        if earliest_requested:
+            earliest_date = valid_dates(validation_now.date(), validation_now)[0]
+            parts = {"date": earliest_date, "slot": valid_slots(earliest_date, validation_now)[0]}
+            template = "earliest_reattempt"
+        elif not confirmed:
             if fields.get("date") is not None or fields.get("day_offset") is not None:
                 parts.pop("date", None)
                 parts.pop("day_offset", None)
                 parts.update(date=fields.get("date"), day_offset=fields.get("day_offset"))
             if fields.get("slot"):
                 parts["slot"] = normalize_slot(fields["slot"])
-        check = validate_reattempt_date(parts.get("date"), parts.get("day_offset"), now_ist)
+        check = validate_reattempt_date(parts.get("date"), parts.get("day_offset"), validation_now)
         slot = parts.get("slot")
-        parts = {"slot": slot}
-        if check["valid"]:
-            parts["date"] = check["date"]
-        if not check["valid"] or not slot:
-            log("validation_failed", action=action, reason=check.get("error", "invalid_slot"))
-            return save(action, "dates", dates=", ".join(check.get("suggestions", valid_dates(today))),
-                        keep={"action": action, "payload": parts, "confirm": False})
+        draft = {"action": action, "payload": {}, "confirm": False}
+        if not check["valid"]:
+            log("validation_failed", action=action, reason=check["error"])
+            dates = ", ".join(check["suggestions"])
+            if slot:
+                draft["payload"]["slot"] = slot
+                return save(action, "date_required", dates=dates, slot=_COPY["slots"][slot][lang], keep=draft)
+            return save(action, "dates", dates=dates, keep=draft)
+        date = check["date"]
+        slots = valid_slots(date, validation_now)
+        if slot not in slots:
+            if slot:
+                log("validation_failed", action=action, reason="expired_slot")
+            draft["payload"]["date"] = date
+            return save(action, "slot_required", date=date, keep=draft,
+                        slots=" / ".join(_COPY["slots"][value][lang] for value in slots))
+        parts = {"date": date, "slot": slot}
     elif action == "address_update":
         if not confirmed:
             parts, source = _address_parts(fields, previous, vault, mid, masked)
             if vault:
                 display_vault = vault
-        line = display_vault.get(parts.get("line1"), "")
+        token = parts.get("line1")
+        line = unmask_for_customer_or_tms(token, display_vault) if token in display_vault else ""
         draft = {"action": action, "source_id": source, "payload": parts, "confirm": False}
         if not all((line, parts.get("landmark"), parts.get("pincode"))) or not re.search(r"\d", line):
             log("validation_failed", action=action, reason="incomplete_address")
@@ -377,7 +479,8 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
         if action == "reattempt":
             display["slot"] = _COPY["slots"][parts["slot"]][lang]
         return save("rto_probe" if template == "rto" else action, template,
-                    keep=draft, display_vault=display_vault, **display)
+                    keep=draft, display_vault=display_vault,
+                    confirmation_address=line if action == "address_update" else None, **display)
 
     if action == "address_update":
         parts.update(line1=line, city=row["city"] or "")
@@ -385,15 +488,24 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
         status = _turn_status(conn, conversation_id, mid)
         if status:
             return {"messages": [], "status": status}
+    template, reply_fields = "accepted", {}
     if tms_client:
         try:
-            await _execute(tms_client, row, action, parts, auth)
+            tms_result = await _execute(tms_client, row, action, parts, auth)
         except (httpx.HTTPError, ValueError):
             return save("unavailable", keep=pending)
+        if action == "prepaid":
+            link = _payment_link(tms_result)
+            if link:
+                template, reply_fields = "prepaid_link", {"link": link}
+            else:
+                template = "prepaid_link_pending"
+                log("prepaid_link_pending")
     statuses = {"reattempt": "rescued_reattempt", "address_update": "rescued_address",
                 "prepaid": "rescued_prepaid", "rto": "rto_confirmed"}
-    return save(action, "accepted", outcome=parts,
-                shipment_status=statuses[action] if tms_client is not None else None)
+    delivered_address = (line, parts["pincode"]) if tms_client is not None and action == "address_update" else None
+    return save(action, template, outcome=parts, delivered_address=delivered_address,
+                shipment_status=statuses[action] if tms_client is not None else None, **reply_fields)
 
 
 def handle_no_reply(db_path, conversation_id):

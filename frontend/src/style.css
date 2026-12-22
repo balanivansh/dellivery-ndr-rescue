@@ -109,8 +109,20 @@ time { color: var(--muted); font-size: .68rem; }
 .bubble.customer { margin-left: auto; background: #d9f6d5; border-radius: 13px 6px 13px 13px; }
 .bubble.human_agent { background: #eaf3ff; }
 .bubble strong { color: #1d4d8b; font-size: .7rem; }
+.chat-link { color: #115c87; text-decoration: underline; overflow-wrap: anywhere; }
 .bubble time { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin-top: 3px; }
+.bubble-status { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 3px; color: #526750; font-size: .72rem; }
+.bubble-status button { text-decoration: underline; }
+.typing { display: flex; align-items: center; gap: 8px; color: #59645d; font-size: .75rem; }
+.typing-dots { display: flex; gap: 3px; }
+.typing-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: typing-pulse 1s ease-in-out infinite alternate; }
+.typing-dots i:nth-child(2) { animation-delay: .15s; }
+.typing-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes typing-pulse { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .typing-dots i { animation: none; } }
 .composer { padding: 10px 12px; display: flex; gap: 8px; background: #fff; }
+.chat-reopen { justify-content: center; }
+.chat-reopen button { color: #114e42; }
 .composer input { border-radius: 999px; padding-left: 14px; }
 .chat-send { background: #13845f; color: #fff; min-width: 43px; height: 43px; border-radius: 50%; display: grid; place-items: center; }
 .chat-status { display: flex; align-items: center; gap: 6px; padding: 9px 13px; background: #fef3c7; font-size: .77rem; color: #92400e; }

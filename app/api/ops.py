@@ -1,14 +1,15 @@
 import json
+from collections import Counter
 from datetime import datetime
 from statistics import median
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.agent.llm_client import model_usage_snapshot, usage_snapshot
+from app.agent.llm_client import model_usage_snapshot
 from app.agent.orchestrator import _load_turn, _mask, _message, handle_no_reply
 from app.db.database import get_connection
 from app.db.timeline import record_event
@@ -32,6 +33,10 @@ _RESCUED = {"rescued_reattempt", "rescued_address", "rescued_prepaid"}
 
 def _safe_shipment(row):
     shipment = dict(row)
+    if shipment["courier_remark"]:
+        shipment["courier_remark"] = mask_text(
+            shipment["courier_remark"], shipment["customer_phone"], shipment["address_line1"],
+        )[0]
     for key, token in (("customer_phone", "[PHONE_1]"), ("address_line1", "[ADDR_LINE_1]")):
         if shipment.get(key):
             shipment[key] = token
@@ -130,9 +135,19 @@ def list_shipments(status: str | None = None, reason_code: str | None = None,
     where = " AND ".join(conditions) or "1=1"
     with get_connection() as conn:
         rows = conn.execute(
-            f"""SELECT s.*, c.id AS conversation_id, c.language, c.state, c.outcome_action,
+            f"""WITH activity AS (
+                    SELECT awb, MAX(activity_at) AS latest FROM (
+                        SELECT awb, MAX(updated_at) AS activity_at FROM conversations GROUP BY awb
+                        UNION ALL
+                        SELECT awb, MAX(created_at) AS activity_at
+                        FROM tms_write_audit WHERE awb IS NOT NULL GROUP BY awb
+                    ) GROUP BY awb
+                )
+                SELECT s.*, c.id AS conversation_id, c.language, c.state, c.outcome_action,
                        c.resolved_at, c.escalated_to_ops
-                FROM shipments s {_LATEST} WHERE {where} ORDER BY s.updated_at DESC, s.awb""", params,
+                FROM shipments s {_LATEST} LEFT JOIN activity a ON a.awb=s.awb
+                WHERE {where}
+                ORDER BY a.latest IS NULL, a.latest DESC, s.updated_at DESC, s.awb""", params,
         ).fetchall()
     return {"shipments": [_safe_shipment(row) for row in rows]}
 
@@ -201,7 +216,7 @@ def agent_message(conversation_id: str, payload: AgentMessage):
         )
         conn.execute("UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (conversation_id,))
         message = conn.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()
-    return {"message": dict(message)}
+    return {"message": dict(message, text_display=message["text_masked"])}
 
 
 @router.post("/conversations/{conversation_id}/remind")
@@ -251,6 +266,7 @@ def metrics():
                    a.contacted_at, a.resolved_at, a.escalated, COALESCE(a.cost,0) AS cost
             FROM shipments s {_LATEST} LEFT JOIN activity a ON a.awb=s.awb
         """)]
+        models = model_usage_snapshot(conn)
     for row in rows:
         row["minutes"] = None
         if row["contacted_at"] and row["resolved_at"]:
@@ -264,15 +280,19 @@ def metrics():
         breakdown[field] = {key: _counts(group) for key, group in groups.items()}
     result = _counts(rows)
     unit_cost = result["cost_per_rescued_inr"]
+    counters = Counter()
+    for model in models:
+        for key in ("attempts", "successes", "failures", "input_tokens", "output_tokens", "estimated_cost_inr", "skipped"):
+            counters[f"{model['provider']}.{model['tier']}.{key}"] += model[key]
     return {**result, "cost_target_inr": 10, "within_cost_target": unit_cost <= 10 if unit_cost is not None else None,
-            "breakdown": breakdown, "llm_telemetry": usage_snapshot(), "llm_model_telemetry": model_usage_snapshot(),
+            "breakdown": breakdown, "llm_telemetry": counters, "llm_model_telemetry": models,
             "tms_telemetry": rate_limiter.snapshot()}
 
 
 @router.post("/poll-tms")
-async def poll_tms():
+async def poll_tms(max_pages: int | None = Query(default=None, ge=1)):
     async with TMSClient(db_path=settings.database_path) as tms:
-        return await poll_open_ndrs(tms, settings.database_path)
+        return await poll_open_ndrs(tms, settings.database_path, max_pages=max_pages)
 
 
 class BrandConfig(BaseModel):
@@ -304,6 +324,7 @@ def update_brand(brand_name: str, payload: BrandConfig):
                allowed_languages_json=excluded.allowed_languages_json, updated_at=CURRENT_TIMESTAMP""",
             (brand_name, payload.tone, json.dumps(payload.allowed_actions), json.dumps(payload.allowed_languages)),
         )
+        conn.notify()
     return {"brand_name": brand_name, **payload.model_dump()}
 
 

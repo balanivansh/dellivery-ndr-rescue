@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { Activity, Clock3, ShieldCheck, WifiOff } from 'lucide-react'
 import { humanize, money, number, timestamp, useResource } from './api'
 import { Empty, Notice, Section } from './components'
 
 export default function Admin({ metrics, error, refreshKey }) {
-  const health = useResource('/api/tms/health', 5000)
-  const shipments = useResource('/api/ops/shipments', 10000)
+  const health = useResource('/api/tms/health', refreshKey)
+  const shipments = useResource('/api/ops/shipments', refreshKey)
   const [awb, setAwb] = useState('')
-  const detail = useResource(awb ? '/api/ops/shipments/' + encodeURIComponent(awb) : null, 5000)
-  useEffect(() => { health.refresh(); shipments.refresh() }, [refreshKey, health.refresh, shipments.refresh])
+  const [awbFilter, setAwbFilter] = useState('')
+  const matches = shipments.data?.shipments.filter(row => row.awb === awb ||
+    row.awb.toLowerCase().includes(awbFilter.trim().toLowerCase())) || []
+  const detail = useResource(awb ? '/api/ops/shipments/' + encodeURIComponent(awb) : null, refreshKey)
   const keyRows = Object.entries(health.data?.rate_limiter || metrics?.tms_telemetry || {})
   const totals = ['requests_last_60s', 'http_429', 'server_retries', 'connection_retries'].map(key =>
     keyRows.reduce((sum, [, row]) => sum + (row[key] || 0), 0))
@@ -28,17 +30,20 @@ export default function Admin({ metrics, error, refreshKey }) {
     </Section>
     <Section title="Model fallback chain" subtitle="Gemini → Groq · Attempts, successful turns and estimated cost">
       <div className="table-wrap"><table><thead><tr><th>Tier</th><th>Provider / model</th><th>Calls</th><th>Successes</th><th>Failures</th><th>Input tokens</th><th>Output tokens</th><th>Estimated cost</th></tr></thead>
-        <tbody>{metrics?.llm_model_telemetry?.map(model => <tr key={model.tier}>
+        <tbody>{metrics?.llm_model_telemetry?.map(model => <tr key={[model.tier_index, model.tier, model.provider, model.model].join(':')}>
           <td><span className="pill indigo">{humanize(model.tier)}</span></td><td>{humanize(model.provider)} <span className="muted mono">{model.model}</span></td>
-          <td>{number(model.attempts)}</td><td>{number(model.successes)}</td><td>{number(model.failures)}</td>
+          <td>{number(model.calls ?? model.attempts)}</td><td>{number(model.successes)}</td><td>{number(model.failures)}</td>
           <td>{number(model.input_tokens)}</td><td>{number(model.output_tokens)}</td><td>{money(model.estimated_cost_inr)}</td>
         </tr>)}</tbody></table></div>
     </Section>
     <Section title="Shipment audit" subtitle="TMS write attempts and masked conversation records"
-      action={<label className="field">Shipment<select value={awb} onChange={event => setAwb(event.target.value)}>
-        <option value="">Select an AWB</option>
-        {shipments.data?.shipments.map(row => <option key={row.awb} value={row.awb}>{row.awb} · {row.brand}</option>)}
-      </select></label>}>
+      action={<div className="flex flex-wrap items-end gap-2">
+        <label className="field">AWB search<input type="search" value={awbFilter} onChange={event => setAwbFilter(event.target.value)} /></label>
+        <label className="field">Shipment<select value={awb} onChange={event => setAwb(event.target.value)}>
+          <option value="">{matches.length || !awbFilter ? 'Select an AWB' : 'No matching AWBs'}</option>
+          {matches.map(row => <option key={row.awb} value={row.awb}>{row.awb} · {row.brand}</option>)}
+        </select></label>
+      </div>}>
       {!awb ? <Empty>Select a shipment to inspect</Empty> : !detail.data ? <Empty loading={!detail.error}>{detail.error || 'Loading audit'}</Empty> : <>
         <div className="table-wrap"><table><thead><tr><th>Action</th><th>Idempotency key</th><th>Attempts</th><th>HTTP status</th><th>Result</th></tr></thead>
           <tbody>{detail.data.tms_write_audit.map(row => <tr key={row.id}><td>{humanize(row.action)}</td><td className="mono">{row.idempotency_key}</td>

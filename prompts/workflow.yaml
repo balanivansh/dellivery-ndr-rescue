@@ -1,5 +1,8 @@
-confirm_fast_path: ["yes", "ok", "haan", "हाँ", "ஆம்", "சரி"]
-
+pending_rejected:
+  en: "Okay. How would you like me to help with your delivery?"
+  hinglish: "Theek hai. Aapki delivery mein kaise madad karun?"
+  hi: "ठीक है। मैं आपकी डिलीवरी में कैसे मदद करूँ?"
+  ta: "சரி. உங்கள் டெலிவரிக்கு நான் எப்படி உதவலாம்?"
 redirect:
   en: "Can we get back to your delivery? How can I help with it?"
   hinglish: "Aapki delivery par wapas aate hain. Kaise madad karun?"
@@ -10,11 +13,26 @@ dates:
   hinglish: "{dates} mein se ek date aur subah, dopahar ya shaam ka slot chunein."
   hi: "कृपया {dates} में से एक तारीख और सुबह, दोपहर या शाम का समय चुनें।"
   ta: "{dates} தேதிகளில் ஒன்றையும் காலை, மதியம் அல்லது மாலையையும் தேர்வு செய்யவும்."
+date_required:
+  en: "I've noted the {slot} slot. Which date works for you? {dates}"
+  hinglish: "{slot} ka slot note kar liya hai. Kaunsi date theek rahegi? {dates}"
+  hi: "{slot} का समय नोट कर लिया है। इनमें से कौन-सी तारीख ठीक रहेगी? {dates}"
+  ta: "{slot} நேரத்தைக் குறித்துள்ளேன். எந்தத் தேதி உங்களுக்கு வசதியாக இருக்கும்? {dates}"
+slot_required:
+  en: "I've noted {date}. Which slot works for you? {slots}"
+  hinglish: "{date} note kar li hai. Kaunsa slot theek rahega? {slots}"
+  hi: "{date} की तारीख नोट कर ली है। कौन-सा समय ठीक रहेगा? {slots}"
+  ta: "{date} தேதியைக் குறித்துள்ளேன். எந்த நேரம் உங்களுக்கு வசதியாக இருக்கும்? {slots}"
 reattempt:
   en: "Try delivery again on {date} in the {slot}?"
   hinglish: "{date} ko {slot} delivery dobara try karein?"
   hi: "{date} को {slot} फिर से डिलीवरी की कोशिश करें?"
   ta: "{date} அன்று {slot} மீண்டும் டெலிவரி செய்யலாமா?"
+earliest_reattempt:
+  en: "The earliest available standard delivery slot is {date}, {slot}. Shall I schedule it?"
+  hinglish: "Sabse jaldi available standard delivery slot {date} ko {slot} hai. Kya ise schedule kar doon?"
+  hi: "मानक डिलीवरी का सबसे पहला उपलब्ध समय {date} को {slot} है। क्या मैं इसे तय कर दूँ?"
+  ta: "வழக்கமான டெலிவரிக்குக் கிடைக்கும் முதல் நேரம் {date} அன்று {slot}. அதைத் தேர்வு செய்யலாமா?"
 address_update:
   en: "Use {line1}, {landmark}, {pincode} for delivery?"
   hinglish: "Delivery ke liye {line1}, {landmark}, {pincode} sahi hai?"
@@ -25,6 +43,16 @@ prepaid:
   hinglish: "Prepaid kar dein? Badlav ke baad payment link bheja jayega."
   hi: "पहले भुगतान का विकल्प चुनें? बदलाव के बाद भुगतान लिंक भेजा जाएगा।"
   ta: "முன்பண முறைக்கு மாற்றலாமா? மாற்றிய பிறகு கட்டண இணைப்பு அனுப்பப்படும்."
+prepaid_link:
+  en: "Your shipment is now set to prepaid. Pay using this official Dellivery link: {link}"
+  hinglish: "Aapki shipment prepaid ho gayi hai. Is official Dellivery link se payment karein: {link}"
+  hi: "आपकी शिपमेंट प्रीपेड हो गई है। इस आधिकारिक Dellivery लिंक से भुगतान करें: {link}"
+  ta: "உங்கள் பார்சல் முன்பண முறைக்கு மாற்றப்பட்டது. இந்த அதிகாரப்பூர்வ Dellivery இணைப்பில் பணம் செலுத்துங்கள்: {link}"
+prepaid_link_pending:
+  en: "Your shipment is now set to prepaid. Dellivery's payment system will send the official link by SMS or WhatsApp shortly."
+  hinglish: "Aapki shipment prepaid ho gayi hai. Dellivery ka payment system jald hi SMS ya WhatsApp par official link bhejega."
+  hi: "आपकी शिपमेंट प्रीपेड हो गई है। Dellivery की भुगतान प्रणाली जल्द ही SMS या WhatsApp पर आधिकारिक लिंक भेजेगी।"
+  ta: "உங்கள் பார்சல் முன்பண முறைக்கு மாற்றப்பட்டது. Dellivery கட்டண அமைப்பு விரைவில் SMS அல்லது WhatsApp மூலம் அதிகாரப்பூர்வ இணைப்பை அனுப்பும்."
 rto:
   en: "Could someone in your family have ordered this? If you still don't want it, please confirm return to sender."
   hinglish: "Kya ghar mein kisi ne order kiya tha? Agar nahi chahiye toh return confirm karein."

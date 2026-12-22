@@ -186,13 +186,14 @@ def test_missing_keys(db, monkeypatch):
 
 
 def test_dates_and_slots():
+    morning = NOW.replace(hour=9)
     for offset in (-1, 1, 4):
-        invalid = validate_reattempt_date(day_offset=offset, now_ist=NOW)
+        invalid = validate_reattempt_date(day_offset=offset, now_ist=morning)
         assert not invalid["valid"]
         assert invalid["suggestions"] == ["2026-12-19", "2026-12-21", "2026-12-22"]
     for offset in (0, 2, 3):
-        assert validate_reattempt_date(day_offset=offset, now_ist=NOW)["valid"]
-    assert validate_reattempt_date("2026-12-20", now_ist=NOW)["error"] == "sunday"
+        assert validate_reattempt_date(day_offset=offset, now_ist=morning)["valid"]
+    assert validate_reattempt_date("2026-12-20", now_ist=morning)["error"] == "sunday"
     assert [normalize_slot(s) for s in ("subah", "दोपहर", "shaam", "kaalai", "மாலை", "night")] == [
         "morning", "afternoon", "evening", "morning", "evening", None]
 
@@ -258,7 +259,7 @@ def test_brand_and_confirmation(db):
     data = decision("reattempt", day_offset=2, slot="subah", confirmed=True)
     assert turn(db, cid, "parso", data, tms)["status"] == "open"
     tms.schedule_reattempt.assert_not_awaited()
-    turn(db, cid, "हाँ", decision("reattempt"), tms, model_calls=0)
+    turn(db, cid, "हाँ", {**decision("reattempt"), "pending_decision": "confirm"}, tms)
     tms.schedule_reattempt.assert_awaited_once_with("A", date="2026-12-21", slot="morning", api_key="override")
 
 
@@ -267,7 +268,7 @@ def test_prepaid(db):
     tms = AsyncMock()
     assert "link" in turn(db, cid, "pay now", decision("prepaid"), tms)["messages"][0]["text"]
     tms.switch_to_prepaid.assert_not_awaited()
-    assert turn(db, cid, "yes", decision("prepaid"), tms, model_calls=0)["status"] == "closed"
+    assert turn(db, cid, "yes", {**decision("prepaid"), "pending_decision": "confirm"}, tms)["status"] == "closed"
     tms.switch_to_prepaid.assert_awaited_once()
 
 
@@ -276,7 +277,7 @@ def test_ambiguous_rto_replies_do_not_authorize_return(db):
     tms = AsyncMock()
     data = decision("rto")
     turn(db, cid, "never ordered", data, tms)
-    assert turn(db, cid, "yes", data, tms, model_calls=0)["status"] == "open"
+    assert turn(db, cid, "yes", data, tms)["status"] == "open"
     assert "family" not in turn(db, cid, "return it", data, tms)["messages"][0]["text"]
     assert turn(db, cid, "no", data, tms)["status"] == "open"
     tms.confirm_rto.assert_not_awaited()
@@ -314,3 +315,56 @@ def test_timeout_and_invalid_json_exhaustion(db):
 
     assert asyncio.run(run())["action"] == "unavailable"
     assert len(calls) == 4
+
+
+@pytest.mark.parametrize(("street", "landmark", "pincode"), [
+    ("Flat 12B, Palm Grove, Phase 2", "Metro Station ke paas", "pincode 411014"),
+    ("House 9, 4th Main, Indiranagar", "landmark City Hospital", "pin 560038"),
+])
+def test_address_mask_preserves_landmark_and_pincode(street, landmark, pincode):
+    raw = f"{street}, {landmark}, {pincode}. Phone +91 98765 43210"
+    masked, vault = mask_text(raw)
+    assert vault == {"[ADDR_LINE_1]": street}
+    assert masked == f"[ADDR_LINE_1], {landmark}, {pincode}. Phone [PHONE_1]"
+    assert_no_raw_pii(masked, known_address=street)
+    restored = unmask_for_customer_or_tms(masked, {**vault, "[PHONE_1]": "+91 98765 43210"})
+    assert restored == f"{street}, {landmark}, {pincode}. Phone [PHONE_1]"
+
+
+@pytest.mark.parametrize("marker", ["LANDMARK", "near", "opp", "opposite", "behind", "next to",
+                                     "beside", "ke paas", "paas"])
+def test_landmark_marker_starts_a_visible_clause(marker):
+    masked, vault = mask_text(f"Plot 8, Sector 3, {marker} Library, 411014")
+    assert masked == f"[ADDR_LINE_1], {marker} Library, 411014"
+    assert vault == {"[ADDR_LINE_1]": "Plot 8, Sector 3"}
+
+
+@pytest.mark.parametrize("suffix", ["411014", "PIN CODE 411014", "PIN 411014", "PINCODE 411014"])
+def test_address_mask_stops_before_pincode(suffix):
+    assert mask_text(f"House 45, Sector 2, {suffix}")[0] == f"[ADDR_LINE_1], {suffix}"
+
+
+@pytest.mark.parametrize("command", ["STOP", "unsubscribe", "opt out", "stop messaging me"])
+def test_explicit_opt_out_commands(command):
+    from app.safety.guards import is_stop_opt_out
+
+    assert is_stop_opt_out(command)
+
+
+@pytest.mark.parametrize("complaint", ["You are useless, stop wasting my time", "stop calling me stupid"])
+def test_turn_one_hostility_is_not_an_opt_out(db, complaint):
+    from app.safety.guards import is_stop_opt_out
+
+    assert not is_stop_opt_out(complaint)
+    cid = begin(db)
+    tms = AsyncMock()
+    llm = AsyncMock()
+    llm.generate.return_value = LLMResult(decision("close_politely"), "mock", "offline", 1, 1, 0, False)
+    result = asyncio.run(process_customer_message(db, cid, complaint, tms, llm, NOW))
+    llm.generate.assert_awaited_once()
+    assert "including the first" in llm.generate.await_args.args[0]
+    assert result["status"] == "closed" and result["action"] == "close_politely"
+    assert "delivery support" in result["messages"][0]["text"]
+    tms.record_opt_out.assert_not_awaited()
+    tms.confirm_rto.assert_not_awaited()
+    assert query(db, "SELECT opted_out FROM shipments")[0][0] == 0

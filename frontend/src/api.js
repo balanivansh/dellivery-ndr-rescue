@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export async function api(path, method = 'GET', body, signal) {
   const response = await fetch(path, {
@@ -12,31 +12,44 @@ export async function api(path, method = 'GET', body, signal) {
   return response.json()
 }
 
-export function useResource(path, interval = 0) {
+export function useEventRefresh(eventName, refresh, awb) {
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return
+    const query = awb ? '?' + new URLSearchParams({ awb }) : ''
+    const stream = new EventSource('/api/events/stream' + query)
+    stream.addEventListener(eventName, refresh)
+    stream.addEventListener('open', refresh)
+    return () => stream.close()
+  }, [eventName, refresh, awb])
+}
+
+export function useResource(path, refreshKey = 0) {
   const [result, setResult] = useState({ path: null, data: null, error: '' })
   const [revision, setRevision] = useState(0)
+  const version = useRef(0)
   const refresh = useCallback(() => setRevision(value => value + 1), [])
+  const update = useCallback(data => {
+    version.current += 1
+    setResult({ path, data, error: '' })
+  }, [path])
   useEffect(() => {
     if (!path) return
     const controller = new AbortController()
-    let busy = false
     async function load() {
-      if (busy || controller.signal.aborted) return
-      busy = true
+      const requestVersion = version.current
       try {
         const data = await api(path, 'GET', undefined, controller.signal)
-        if (!controller.signal.aborted) setResult({ path, data, error: '' })
+        if (!controller.signal.aborted && requestVersion === version.current) setResult({ path, data, error: '' })
       } catch (error) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && requestVersion === version.current) {
           setResult(previous => ({ path, data: previous.path === path ? previous.data : null, error: error.message }))
         }
-      } finally { busy = false }
+      }
     }
     load()
-    const timer = interval ? setInterval(load, interval) : null
-    return () => { controller.abort(); clearInterval(timer) }
-  }, [path, interval, revision])
-  return { ...(result.path === path ? result : { data: null, error: '' }), refresh }
+    return () => controller.abort()
+  }, [path, refreshKey, revision])
+  return { ...(result.path === path ? result : { data: null, error: '' }), refresh, update }
 }
 
 export const number = value => value == null ? '—' : Intl.NumberFormat('en-IN', { maximumFractionDigits: 1 }).format(value)

@@ -4,15 +4,15 @@ opt_out:
   hi: "समझ गए। हम ये संदेश बंद कर देंगे।"
   ta: "புரிந்தது. இந்தச் செய்திகளை நிறுத்துகிறோம்."
 close_politely:
-  en: "Thank you for confirming. We have noted your response."
-  hinglish: "Confirm karne ke liye shukriya. Humne aapka jawab note kar liya hai."
-  hi: "पुष्टि करने के लिए धन्यवाद। हमने आपका जवाब दर्ज कर लिया है।"
-  ta: "உறுதிப்படுத்தியதற்கு நன்றி. உங்கள் பதிலைப் பதிவு செய்துள்ளோம்."
+  en: "Sorry for the frustration. If you need help, please contact our delivery support team."
+  hinglish: "Pareshani ke liye maaf kijiye. Madad ke liye hamari delivery support team se sampark karein."
+  hi: "परेशानी के लिए क्षमा करें। मदद के लिए हमारी डिलीवरी सहायता टीम से संपर्क करें।"
+  ta: "சிரமத்திற்கு மன்னிக்கவும். உதவி தேவைப்பட்டால் எங்கள் டெலிவரி ஆதரவுக் குழுவைத் தொடர்புகொள்ளுங்கள்."
 no_promise:
-  en: "I can't confirm a refund, discount, or free delivery here. Our team can review your request."
-  hinglish: "Main yahan refund, discount ya free delivery confirm nahi kar sakta. Hamari team aapki request dekh sakti hai."
-  hi: "मैं यहाँ रिफ़ंड, छूट या मुफ़्त डिलीवरी की पुष्टि नहीं कर सकता। हमारी टीम आपका अनुरोध देख सकती है।"
-  ta: "இங்கே பணத்தைத் திருப்புதல், தள்ளுபடி அல்லது இலவச டெலிவரியை உறுதி செய்ய முடியாது. எங்கள் குழு உங்கள் கோரிக்கையைப் பரிசீலிக்கும்."
+  en: "I can't confirm refunds, discounts, free or express delivery, or guarantee a delivery time. I can help schedule the earliest available standard delivery slot."
+  hinglish: "Main refund, discount, free delivery, express delivery ya kisi pakke delivery time ki guarantee nahi de sakta. Main sabse jaldi available standard delivery slot schedule karne mein madad kar sakta hoon."
+  hi: "मैं रिफ़ंड, छूट, मुफ़्त या एक्सप्रेस डिलीवरी, या डिलीवरी के समय की गारंटी नहीं दे सकता। मैं मानक डिलीवरी के लिए उपलब्ध सबसे पहला समय तय करने में मदद कर सकता हूँ।"
+  ta: "பணத்தைத் திருப்புதல், தள்ளுபடி, இலவச அல்லது விரைவு டெலிவரி, அல்லது ஒரு குறிப்பிட்ட டெலிவரி நேரத்தை என்னால் உறுதி செய்ய முடியாது. வழக்கமான டெலிவரிக்குக் கிடைக்கும் முதல் நேரத்தைத் தேர்வு செய்ய உதவ முடியும்."
 unserviceable_pincode:
   en: "We can't deliver to that pincode. Could you share another serviceable pincode?"
   hinglish: "Is pincode par delivery nahi ho sakti. Koi aur serviceable pincode batayenge?"

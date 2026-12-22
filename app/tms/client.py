@@ -199,10 +199,13 @@ class TMSClient:
                 return [payload], None
         raise ValueError("Invalid TMS NDR response")
 
-    async def iter_all_ndrs(self, status="open", per_page=50, *, api_key=None):
+    async def iter_all_ndrs(self, status="open", per_page=50, *, api_key=None,
+                            max_pages: int | None = None):
+        if max_pages is not None and max_pages < 1:
+            raise ValueError("max_pages must be positive")
         page = 1
         visited = set()
-        while page is not None:
+        while page is not None and (max_pages is None or len(visited) < max_pages):
             page = int(page)
             if page < 1 or page in visited:
                 raise ValueError("Invalid or repeated TMS page")

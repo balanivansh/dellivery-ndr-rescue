@@ -3,20 +3,33 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from app.events import events
 from config.settings import settings
 
 
+class Connection(sqlite3.Connection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.updates = set()
+
+    def notify(self, awb=None, *, chat=False):
+        self.updates.add(("ops_updated", awb))
+        if chat:
+            self.updates.add(("chat_updated", awb))
+
+
 @contextmanager
-def get_connection(db_path: Path | str | None = None) -> Iterator[sqlite3.Connection]:
+def get_connection(db_path: Path | str | None = None) -> Iterator[Connection]:
     path = Path(db_path or settings.database_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
+    connection = sqlite3.connect(path, factory=Connection)
     connection.row_factory = sqlite3.Row
     try:
         connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("PRAGMA foreign_keys=ON")
         yield connection
         connection.commit()
+        events.publish(connection.updates)
     except Exception:
         connection.rollback()
         raise
@@ -62,6 +75,15 @@ CREATE TABLE IF NOT EXISTS messages (
     conversation_id TEXT NOT NULL REFERENCES conversations(id), sender TEXT NOT NULL,
     text_display TEXT NOT NULL, text_masked TEXT NOT NULL, language TEXT,
     model_used TEXT, input_tokens INTEGER, output_tokens INTEGER,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS llm_call_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+    tier_index INTEGER NOT NULL, tier_label TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+    succeeded INTEGER NOT NULL CHECK (succeeded IN (0, 1)), error_reason TEXT,
+    input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
+    estimated_cost_inr REAL NOT NULL, latency_ms REAL NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS timeline_events (

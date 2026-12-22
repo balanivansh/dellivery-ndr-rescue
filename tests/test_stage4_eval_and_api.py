@@ -78,7 +78,8 @@ def test_eval_exact_contract_and_retried_write(api, monkeypatch):
     llm = fake_clients(monkeypatch, "app.api.eval", handler)
     offset = 1 if today_ist().weekday() != 5 else 2
     llm.generate.side_effect = [decision("reattempt", day_offset=4, slot="morning"),
-                                decision("reattempt", day_offset=offset, slot="morning")]
+                                decision("reattempt", day_offset=offset, slot="morning"),
+                                decision("reattempt", confirm_pending=True)]
     opened = api.post("/api/eval/conversations", json={"awb": AWB, "tms_api_key": TENANT})
     assert opened.status_code == 200
     result = opened.json()
@@ -150,7 +151,9 @@ def test_takeover_manual_reply_and_stop(api, monkeypatch):
     assert {"human_takeover_toggled", "human_agent_reply", "opt_out", "tms_write_succeeded"} <= {
         row["event_type"] for row in detail["timeline_events"]
     }
-    assert PHONE not in json.dumps(api.get(f"/api/chat/{AWB}").json())
+    assert PHONE not in json.dumps(detail)
+    displayed = api.get(f"/api/chat/{AWB}").json()["messages"]
+    assert PHONE in [message["text_display"] for message in displayed if message["sender"] == "customer"]
 
 
 def test_metrics_brand_and_filters(api):
@@ -197,6 +200,7 @@ def test_eval_pincode_and_failed_write_are_visible_before_response(api, monkeypa
     llm = fake_clients(monkeypatch, "app.api.eval", handler)
     llm.generate.side_effect = [
         decision("address_update", line1="[ADDR_LINE_1]", landmark="Metro", pincode="110001"),
+        decision("address_update", confirm_pending=True),
     ]
     from app.agent.orchestrator import start_conversation
 
@@ -278,22 +282,20 @@ def test_pending_confirmation_with_natural_replies(api, monkeypatch, answer, rev
     )
     response = api.post(url, json={"text": answer})
     assert response.status_code == 200
-    if answer == "Haan":
-        llm.generate.assert_not_awaited()
-    else:
-        llm.generate.assert_awaited_once()
-        context = llm.generate.await_args.args[1]
-        assert context["turns"][-1]["text"] == answer
-        assert context["pending"]["action"] == "reattempt"
-        assert context["pending"]["payload"]["slot"] == "morning"
+    llm.generate.assert_awaited_once()
+    context = llm.generate.await_args.args[1]
+    assert context["turns"][-1]["text"] == answer
+    assert context["pending"]["action"] == "reattempt"
+    assert context["pending"]["payload"]["slot"] == "morning"
     if revised_slot:
         assert not writes
         assert response.json()["conversation"]["state"] == "open"
         with get_connection() as conn:
             row = conn.execute("SELECT pending_action_json FROM conversations WHERE id=?", (cid,)).fetchone()
         assert json.loads(row[0])["payload"]["slot"] == revised_slot
+        llm.generate.return_value = decision("reattempt", confirm_pending=True)
         assert api.post(url, json={"text": "Haan"}).status_code == 200
-        llm.generate.assert_awaited_once()
+        assert llm.generate.await_count == 2
     assert len(writes) == 1
     assert writes[0]["slot"] == (revised_slot or "morning")
 

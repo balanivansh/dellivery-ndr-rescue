@@ -1,7 +1,7 @@
-import React, { useState } from 'react'
+import React, { useCallback, useState } from 'react'
 import { BarChart3, Headphones, LogIn, RefreshCw, Server } from 'lucide-react'
 import { createRoot } from 'react-dom/client'
-import { api, useResource } from './api'
+import { api, useEventRefresh, useResource } from './api'
 import { Mark, Notice } from './components'
 import Executive from './executive'
 import Desk from './desk'
@@ -23,13 +23,14 @@ function Ops() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [polling, setPolling] = useState(false)
   const [notice, setNotice] = useState(null)
-  const metrics = useResource('/api/ops/metrics', 8000)
+  const metrics = useResource('/api/ops/metrics', refreshKey)
   const config = useResource('/api/ops/config')
-  function refresh() { metrics.refresh(); setRefreshKey(value => value + 1) }
+  const refresh = useCallback(() => setRefreshKey(value => value + 1), [])
+  useEventRefresh('ops_updated', refresh)
   async function poll() {
     setPolling(true); setNotice(null)
     try {
-      const result = await api('/api/ops/poll-tms', 'POST')
+      const result = await api('/api/ops/poll-tms?max_pages=2', 'POST')
       setNotice({ text: result.fetched + ' fetched · ' + result.newly_ingested + ' new · ' + result.skipped_duplicates + ' already known' })
       refresh()
     } catch (error) { setNotice({ text: error.message, error: true }) } finally { setPolling(false) }
@@ -45,6 +46,7 @@ function Ops() {
       </nav>
       <div className="top-actions">
         {config.data?.google_sign_in_enabled && <span className="pill neutral" title="Google OAuth client configured"><LogIn size={14} />Optional sign-in</span>}
+        <button type="button" className="btn" onClick={refresh}><RefreshCw size={16} />Refresh</button>
         <button className="btn primary" onClick={poll} disabled={polling}><RefreshCw size={16} className={polling ? 'animate-spin' : ''} />
           {polling ? 'Polling…' : 'Poll TMS Now'}</button>
       </div>
@@ -52,8 +54,8 @@ function Ops() {
     <main className="workspace">
       <header className="page-head"><div><h1>{role.title}</h1><p>{role.description}</p></div></header>
       <Notice error={notice?.error}>{notice?.text}</Notice>
-      {role.id === 'ritu' && <Executive metrics={metrics.data} error={metrics.error} />}
-      {role.id === 'fatima' && <Desk refreshKey={refreshKey} onChange={metrics.refresh} />}
+      {role.id === 'ritu' && <Executive metrics={metrics.data} error={metrics.error} refreshKey={refreshKey} />}
+      {role.id === 'fatima' && <Desk refreshKey={refreshKey} />}
       {role.id === 'karan' && <Admin metrics={metrics.data} error={metrics.error} refreshKey={refreshKey} />}
     </main>
   </>
