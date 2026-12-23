@@ -53,6 +53,7 @@ export function useResource(path, refreshKey = 0) {
 }
 
 export const number = value => value == null ? '—' : Intl.NumberFormat('en-IN', { maximumFractionDigits: 1 }).format(value)
+export const percentage = value => value == null ? '—' : number(value) + '%'
 export const money = value => value == null ? '—' : Intl.NumberFormat('en-IN', {
   style: 'currency', currency: 'INR', maximumFractionDigits: 2,
 }).format(value)

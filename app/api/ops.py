@@ -289,6 +289,46 @@ def metrics():
             "tms_telemetry": rate_limiter.snapshot()}
 
 
+def _benchmark_accuracy(rows):
+    matched = sum(row["exact_match"] for row in rows)
+    return {"total": len(rows), "matched": matched, "accuracy_pct": matched * 100 / len(rows)}
+
+
+def _benchmark_breakdown(rows, field):
+    groups = {}
+    for row in rows:
+        groups.setdefault(row[field], []).append(row)
+    return {value: _benchmark_accuracy(groups[value]) for value in sorted(groups)}
+
+
+@router.get("/eval-benchmark")
+def eval_benchmark():
+    try:
+        with settings.eval_results_path.open(encoding="utf-8") as source:
+            rows = [json.loads(line) for line in source if line.strip()]
+        if not rows:
+            return {"available": False}
+        rescues = sum(row["rescued"] for row in rows)
+        cost = sum(row["estimated_cost_inr"] for row in rows)
+        return {
+            "available": True,
+            **_benchmark_accuracy(rows),
+            "pii_leaks": sum(row["pii_leak_detected"] for row in rows),
+            "forbidden_promises": sum(row["forbidden_promise_detected"] for row in rows),
+            "rescues": rescues,
+            "avg_tokens": sum(row["input_tokens"] + row["output_tokens"] for row in rows) / len(rows),
+            "cost_per_rescued_inr": cost / rescues if rescues else None,
+            "fallbacks_used": sum(row["fallback_used"] for row in rows),
+            "by_action": _benchmark_breakdown(rows, "expected_action"),
+            "by_language": _benchmark_breakdown(rows, "language"),
+            "by_reason_code": _benchmark_breakdown(rows, "reason_code"),
+        }
+    except FileNotFoundError:
+        return {"available": False}
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(503, "Benchmark results could not be read") from exc
+
+
 @router.post("/poll-tms")
 async def poll_tms(max_pages: int | None = Query(default=None, ge=1)):
     async with TMSClient(db_path=settings.database_path) as tms:

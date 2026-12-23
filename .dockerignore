@@ -7,4 +7,5 @@ frontend/dist
 *.db-*
 **/__pycache__
 .pytest_cache
-data/
+data/*
+!data/eval_results.jsonl

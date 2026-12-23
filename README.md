@@ -59,6 +59,16 @@ docker run --rm --env-file .env -e DATABASE_PATH=/srv/ndr/data/ndr_rescue.db \
 
 The [Render blueprint](render.yaml) deploys the same container and checks `/health`. Attach persistent storage and point `DATABASE_PATH` at it if you need SQLite records to survive redeploys.
 
+## Seed the live sandbox demo
+
+Start the app with the same sandbox `TMS_API_KEY` as the command and at least one configured LLM key.
+
+```sh
+python scripts/seed_demo.py --base-url http://127.0.0.1:8000
+```
+
+Use your deployed app URL to seed Render. Rerunning the same URL and `--batch` label reuses the same eight sandbox shipments. The seeder verifies live outcomes and successful audited TMS writes, escalates one no-reply case, and prints the two open chat URLs.
+
 ## Run the 300-chat evaluation
 
 Place `sample_conversations.jsonl` in `data/`. The optional `ndr_events.jsonl` supplies shipment fields by AWB or NDR ID. A minimal input record looks like this:
@@ -73,5 +83,7 @@ python scripts/run_eval.py
 ```
 
 The second command resumes from the same journal. Live mode uses real model providers, temporary databases and an offline TMS substitute. Use `--mode mock` with a separate `--output` and `--report` to check the replay pipeline without provider traffic. Never use mock scores as model accuracy. Use `--reset` to discard a previous journal. The summary JSON is saved beside the output JSONL.
+
+Ritu’s **300-Chat Benchmark** reads aggregate results from `data/eval_results.jsonl`. The Docker build includes that result journal when present. Set `EVAL_RESULTS_PATH` to serve a different journal from a mounted volume.
 
 [Discovery note](docs/discovery.md) · [Evaluation report](docs/eval_report.md)

@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     groq_api_key: str = ""
     database_path: Path = PROJECT_ROOT / "data/ndr_rescue.db"
+    eval_results_path: Path = PROJECT_ROOT / "data/eval_results.jsonl"
     enable_eval_api: bool = True
     tms_rate_limit_per_min: int = Field(default=30, ge=1, le=30)
     google_oauth_client_id: str = ""
