@@ -533,3 +533,75 @@ def test_mask_does_not_start_an_address_in_a_landmark_clause():
     )
     date_preview = '{"text": "Try delivery again on 2026-12-23 in the afternoon?", "sender": "agent"}'
     assert mask_text(date_preview) == (date_preview, {})
+
+
+@pytest.mark.parametrize("language, request_text, approval, proposal, echo", [
+    ("en", "Could you send me a link to pay by card?", "Please go ahead", {}, {}),
+    ("hinglish", "Main UPI se payment kar doon?", "Haan, prepaid kar dijiye",
+     {"mode": "prepaid"}, {"mode": "prepaid"}),
+])
+def test_cod_willingness_creates_prepaid_proposal_and_approval_executes(
+    api, language, request_text, approval, proposal, echo,
+):
+    seed(language=language)
+    cid = start_conversation(settings.database_path, "A")["conversation_id"]
+    tms, model = AsyncMock(), AsyncMock()
+    model.generate.return_value = decision("prepaid", language=language, **proposal)
+    proposed = asyncio.run(process_customer_message(settings.database_path, cid, request_text, tms, model, MORNING))
+    assert proposed["status"] == "open" and proposed["action"] == "prepaid"
+    assert pending(cid) == {"action": "prepaid", "confirm": True, "payload": {}}
+    tms.switch_to_prepaid.assert_not_awaited()
+
+    model.generate.return_value = decision("prepaid", pending_decision="confirm", **echo)
+    confirmed = asyncio.run(process_customer_message(settings.database_path, cid, approval, tms, model, MORNING))
+    assert confirmed["status"] == "closed" and confirmed["action"] == "prepaid"
+    assert model.generate.await_args.args[1]["pending"]["action"] == "prepaid"
+    tms.switch_to_prepaid.assert_awaited_once_with("A")
+
+
+@pytest.mark.parametrize("language, refusal, echo", [
+    ("en", "Yes, I refused this delivery. Please cancel it.", {}),
+    ("hi", "हाँ, मैंने डिलीवरी लेने से मना किया था। इसे रद्द कर दीजिए।", {"reason": "delivery declined"}),
+])
+def test_explicit_refusal_confirms_customer_refused_opener(api, language, refusal, echo):
+    with get_connection() as conn:
+        upsert_ndr_event(conn, {**shipment("A", language), "reason_code": "CUSTOMER_REFUSED"})
+    cid = start_conversation(settings.database_path, "A")["conversation_id"]
+    tms, model = AsyncMock(), AsyncMock()
+    model.generate.return_value = decision("rto", language=language, pending_decision="confirm", **echo)
+    result = asyncio.run(process_customer_message(settings.database_path, cid, refusal, tms, model, MORNING))
+    assert result["status"] == "closed" and result["action"] == "rto"
+    tms.confirm_rto.assert_awaited_once_with("A", reason="customer_refused")
+    with get_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM timeline_events WHERE event_type='rto_probe'").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("language, denial, continued_denial, echo", [
+    ("en", "That order isn't mine.", "I checked with everyone, and nobody placed it.", {}),
+    ("hinglish", "Yeh mera order nahi hai.", "Ghar mein pooch liya, kisi ne bhi nahi mangaya.",
+     {"reason": "nobody in the family ordered it"}),
+])
+def test_repeated_denial_confirms_rto_after_one_family_check(api, language, denial, continued_denial, echo):
+    with get_connection() as conn:
+        upsert_ndr_event(conn, {**shipment("A", language), "reason_code": "CUSTOMER_REFUSED"})
+    cid = start_conversation(settings.database_path, "A")["conversation_id"]
+    tms, model = AsyncMock(), AsyncMock()
+    model.generate.return_value = decision("rto", language=language)
+    proposed = asyncio.run(process_customer_message(settings.database_path, cid, denial, tms, model, MORNING))
+    assert proposed["status"] == "open" and proposed["action"] == "rto_probe"
+    assert pending(cid) == {
+        "action": "rto", "confirm": True, "payload": {"reason": "customer_refused"}, "probe": True,
+    }
+    tms.confirm_rto.assert_not_awaited()
+
+    response = decision("rto", **echo)
+    response.data.pop("pending_decision")
+    response.data["pending_confirmation_decision"] = "confirm"
+    model.generate.return_value = response
+    result = asyncio.run(process_customer_message(settings.database_path, cid, continued_denial, tms, model, MORNING))
+    assert result["status"] == "closed" and result["action"] == "rto"
+    context = model.generate.await_args.args[1]
+    assert context["rto_checked"] and context["pending"]["probe"]
+    tms.confirm_rto.assert_awaited_once_with("A", reason="customer_refused")
+    with get_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM timeline_events WHERE event_type='rto_probe'").fetchone()[0] == 1

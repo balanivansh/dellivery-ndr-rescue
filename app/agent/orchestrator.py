@@ -7,7 +7,7 @@ from uuid import uuid4
 import httpx
 import yaml
 
-from app.agent.llm_client import LLMClient, LLMUnavailable
+from app.agent.llm_client import LLMClient, LLMUnavailable, pending_confirmation_decision
 from app.agent.validators import (
     brand_policy, current_ist, normalize_slot, valid_dates, valid_slots, validate_address,
     validate_reattempt_date,
@@ -30,7 +30,6 @@ _OPENERS = _load("openers")
 _WORKFLOW = _load("workflow")
 _COPY = {**_WORKFLOW, **_load("safety_responses"), **_load("reminders")}
 _WRITES = {"reattempt", "address_update", "prepaid", "rto"}
-_DENY = re.compile(r"never ordered|did(?:n't| not) order|order nahi kiya|ऑर्डर नहीं किया|ஆர்டர் செய்யவில்லை", re.I)
 _EARLIEST = re.compile(
     r"\b(?:asap|earliest|urgent(?:ly)?|fast(?:er|est)?|quick(?:ly|est)?|jaldi|jald)\b"
     r"|as soon as possible|जल्दी|जल्द|तुरंत|விரைவாக|சீக்கிரம்", re.I
@@ -169,7 +168,7 @@ def _finish(conn, row, action, reply, *, result=None, pending=None, outcome=None
             "status": "closed" if closed else "open"}
 
 
-def _context(conn, row, policy, now, pending):
+def _context(conn, row, policy, now, pending, *, rto_checked):
     history = conn.execute(
         """SELECT sender,text_masked FROM messages WHERE conversation_id=?
            AND id > COALESCE((
@@ -184,6 +183,7 @@ def _context(conn, row, policy, now, pending):
         "item": _item(row), "cod_amount": row["cod_amount"], "reason_code": row["reason_code"],
         "today_ist": now.date().isoformat(), "valid_dates": valid_dates(now.date(), now),
         "today_slots": valid_slots(now.date().isoformat(), now),
+        "rto_checked": rto_checked,
         "pending": pending and {
             "action": pending["action"], "confirm": pending["confirm"], "probe": pending.get("probe", False),
             "payload": {key: mask_text(value, row["customer_phone"], row["address_line1"],
@@ -260,6 +260,11 @@ def _address_parts(fields, previous, vault, message_id, masked):
 
 
 def _same_pending_payload(pending, fields, now, vault, previous_vault):
+    # These writes have fixed parameters. An echoed reason cannot change the return.
+    if pending["action"] == "prepaid":
+        return fields.get("mode") in (None, "prepaid")
+    if pending["action"] == "rto":
+        return True
     saved = pending["payload"]
     fields = dict(fields)
     if pending["action"] == "reattempt":
@@ -310,11 +315,11 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
         else:
             pending = json.loads(row["pending_action_json"] or "null")
             previous_vault = _restore(conn, row, pending)
-            context = _context(conn, row, policy, now, pending)
             probed = conn.execute(
                 "SELECT 1 FROM timeline_events WHERE conversation_id=? AND event_type='rto_probe'",
                 (conversation_id,),
-            ).fetchone()
+            ).fetchone() is not None
+            context = _context(conn, row, policy, now, pending, rto_checked=probed)
 
     if stop:
         if tms_client:
@@ -380,17 +385,14 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
         return save("no_promise", keep=pending)
     if action == "close_politely":
         return save(action, outcome={})
-    decision = data.get("pending_decision")
-    if "pending_decision" not in data and data.get("confirm_pending") is True:
-        decision = "confirm"
+    decision = pending_confirmation_decision(data)
     awaiting_confirmation = pending and pending["confirm"]
     if awaiting_confirmation and decision == "reject":
         return save("pending_rejected")
-    if _DENY.search(masked):
-        action = "rto"
-    same_action = awaiting_confirmation and data["action"] == action == pending["action"]
+    same_action = awaiting_confirmation and action == pending["action"]
     unchanged = same_action and _same_pending_payload(pending, fields, now, vault, previous_vault)
-    confirmed = unchanged and decision == "confirm"
+    can_confirm_return = pending is None and action == "rto" and (probed or row["reason_code"] == "CUSTOMER_REFUSED")
+    confirmed = decision == "confirm" and (unchanged or can_confirm_return)
     earliest_requested = action == "reattempt" and not confirmed and _EARLIEST.search(normalized)
     if same_action and unchanged and decision != "modify" and not confirmed and not earliest_requested:
         return save("redirect", keep=pending)
@@ -464,10 +466,7 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
             return save(check["error"], keep=draft)
     elif action == "rto":
         parts = {"reason": "customer_refused"}
-        if not probed and (row["reason_code"] == "CUSTOMER_REFUSED" or _DENY.search(masked)):
-            template = "rto"
-        else:
-            template = "return_confirm"
+        template = "rto" if not probed and decision is None else "return_confirm"
 
     if not confirmed:
         draft = {"action": action, "payload": parts, "confirm": True}

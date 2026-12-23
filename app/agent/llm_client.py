@@ -65,13 +65,21 @@ def _count(tier, event, amount=1):
         _usage[f"{tier['provider']}.{tier['tier']}.{event}"] += amount
 
 
+def pending_confirmation_decision(data):
+    if "pending_decision" in data:
+        return data["pending_decision"]
+    if "pending_confirmation_decision" in data:
+        return data["pending_confirmation_decision"]
+    return "confirm" if data.get("confirm_pending") is True else None
+
+
 def _parse(text):
     text = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text, flags=re.I)
     data = json.loads(text)
     if not (isinstance(data, dict) and isinstance(data.get("action"), str)
             and isinstance(data.get("reply"), str) and isinstance(data.get("payload"), dict)):
         raise ValueError("Invalid decision")
-    if data.get("pending_decision") not in (None, "confirm", "modify", "reject"):
+    if pending_confirmation_decision(data) not in (None, "confirm", "modify", "reject"):
         raise ValueError("Invalid pending decision")
     return data
 
