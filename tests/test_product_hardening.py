@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.agent import llm_client
-from app.agent.llm_client import LLMClient, LLMResult
+from app.agent.llm_client import LLMClient, LLMResult, pending_confirmation_decision
 from app.agent.orchestrator import process_customer_message, start_conversation
 from app.agent.validators import IST, valid_slots, validate_reattempt_date
 from app.db.database import get_connection, init_db
@@ -595,7 +595,6 @@ def test_repeated_denial_confirms_rto_after_one_family_check(api, language, deni
     tms.confirm_rto.assert_not_awaited()
 
     response = decision("rto", **echo)
-    response.data.pop("pending_decision")
     response.data["pending_confirmation_decision"] = "confirm"
     model.generate.return_value = response
     result = asyncio.run(process_customer_message(settings.database_path, cid, continued_denial, tms, model, MORNING))
@@ -605,3 +604,44 @@ def test_repeated_denial_confirms_rto_after_one_family_check(api, language, deni
     tms.confirm_rto.assert_awaited_once_with("A", reason="customer_refused")
     with get_connection() as conn:
         assert conn.execute("SELECT COUNT(*) FROM timeline_events WHERE event_type='rto_probe'").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("data, expected", [
+    ({"pending_decision": "reject", "pending_confirmation_decision": "confirm"}, "reject"),
+    ({"pending_decision": None, "pending_confirmation_decision": "confirm"}, "confirm"),
+    ({"pending_decision": None, "pending_confirmation_decision": None,
+      "payload": {"pending_decision": "confirm"}}, "confirm"),
+    ({"pending_decision": None, "pending_confirmation_decision": None,
+      "payload": {"pending_decision": None}, "confirm_pending": True}, "confirm"),
+    ({"pending_decision": None, "payload": {}, "confirm_pending": False}, None),
+])
+def test_confirmation_signal_uses_first_non_null_field(data, expected):
+    assert pending_confirmation_decision(data) == expected
+
+
+@pytest.mark.parametrize("action, request_text, prompt", [
+    ("prepaid", "Can I pay online?", "Switch to prepaid?"),
+    ("rto", "I didn't place that order.", "Should we return this shipment"),
+])
+def test_null_same_action_reasks_without_redirect(api, action, request_text, prompt):
+    seed()
+    cid = start_conversation(settings.database_path, "A")["conversation_id"]
+    turn(cid, request_text, action)
+    proposal = pending(cid)
+    tms, model = AsyncMock(), AsyncMock()
+    model.generate.return_value = decision(action, pending_decision=None)
+
+    result = asyncio.run(process_customer_message(
+        settings.database_path, cid, "I see", tms, model, MORNING,
+    ))
+
+    assert result["status"] == "open" and result["action"] == action
+    assert prompt in result["messages"][0]["text"]
+    assert pending(cid) == proposal
+    tms.confirm_rto.assert_not_awaited()
+    tms.switch_to_prepaid.assert_not_awaited()
+    with get_connection() as conn:
+        assert conn.execute("SELECT outcome_action FROM conversations WHERE id=?", (cid,)).fetchone()[0] is None
+        assert not conn.execute(
+            "SELECT 1 FROM timeline_events WHERE conversation_id=? AND event_type='redirect'", (cid,),
+        ).fetchone()

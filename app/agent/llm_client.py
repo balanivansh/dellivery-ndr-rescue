@@ -66,10 +66,13 @@ def _count(tier, event, amount=1):
 
 
 def pending_confirmation_decision(data):
-    if "pending_decision" in data:
-        return data["pending_decision"]
-    if "pending_confirmation_decision" in data:
-        return data["pending_confirmation_decision"]
+    if (decision := data.get("pending_decision")) is not None:
+        return decision
+    if (decision := data.get("pending_confirmation_decision")) is not None:
+        return decision
+    payload = data.get("payload")
+    if isinstance(payload, dict) and (decision := payload.get("pending_decision")) is not None:
+        return decision
     return "confirm" if data.get("confirm_pending") is True else None
 
 

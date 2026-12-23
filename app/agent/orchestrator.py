@@ -380,7 +380,8 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
     if result is None:
         return save("unavailable", keep=pending)
     data = result.data
-    action, fields = data["action"], data["payload"]
+    action = data["action"]
+    fields = {key: value for key, value in data["payload"].items() if key != "pending_decision"}
     if contains_forbidden_promise(data["reply"]) or action == "no_promise":
         return save("no_promise", keep=pending)
     if action == "close_politely":
@@ -394,8 +395,7 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
     can_confirm_return = pending is None and action == "rto" and (probed or row["reason_code"] == "CUSTOMER_REFUSED")
     confirmed = decision == "confirm" and (unchanged or can_confirm_return)
     earliest_requested = action == "reattempt" and not confirmed and _EARLIEST.search(normalized)
-    if same_action and unchanged and decision != "modify" and not confirmed and not earliest_requested:
-        return save("redirect", keep=pending)
+    reask = unchanged and decision != "modify" and not confirmed and not earliest_requested
     if awaiting_confirmation and action == "redirect":
         return save("redirect", keep=pending)
     if action not in policy["allowed_actions"] or action not in _WRITES:
@@ -403,7 +403,7 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
         return save("redirect", keep=pending if partial_reattempt else None)
 
     previous = pending if pending and pending["action"] == action else {}
-    if previous.get("confirm") and not confirmed and not fields and not earliest_requested:
+    if previous.get("confirm") and not confirmed and not fields and not earliest_requested and not reask:
         return save("redirect")
     parts = dict(previous.get("payload", {}))
     source = previous.get("source_id")
@@ -415,7 +415,7 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
             earliest_date = valid_dates(validation_now.date(), validation_now)[0]
             parts = {"date": earliest_date, "slot": valid_slots(earliest_date, validation_now)[0]}
             template = "earliest_reattempt"
-        elif not confirmed:
+        elif not confirmed and not reask:
             if fields.get("date") is not None or fields.get("day_offset") is not None:
                 parts.pop("date", None)
                 parts.pop("day_offset", None)
@@ -442,7 +442,7 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
                         slots=" / ".join(_COPY["slots"][value][lang] for value in slots))
         parts = {"date": date, "slot": slot}
     elif action == "address_update":
-        if not confirmed:
+        if not confirmed and not reask:
             parts, source = _address_parts(fields, previous, vault, mid, masked)
             if vault:
                 display_vault = vault
@@ -466,7 +466,7 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
             return save(check["error"], keep=draft)
     elif action == "rto":
         parts = {"reason": "customer_refused"}
-        template = "rto" if not probed and decision is None else "return_confirm"
+        template = "rto" if not probed and decision is None and not reask else "return_confirm"
 
     if not confirmed:
         draft = {"action": action, "payload": parts, "confirm": True}
@@ -478,7 +478,7 @@ async def process_customer_message(db_path, conversation_id, text, tms_client=No
         if action == "reattempt":
             display["slot"] = _COPY["slots"][parts["slot"]][lang]
         return save("rto_probe" if template == "rto" else action, template,
-                    keep=draft, display_vault=display_vault,
+                    keep=pending if reask else draft, display_vault=display_vault,
                     confirmation_address=line if action == "address_update" else None, **display)
 
     if action == "address_update":
