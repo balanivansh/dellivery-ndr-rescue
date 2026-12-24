@@ -1,7 +1,7 @@
 import json
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
 from xml.etree import ElementTree as ET
@@ -15,10 +15,11 @@ from app.db.database import get_connection
 from app.db.timeline import record_event
 from app.safety.pii_masker import mask_text
 from app.tms.client import TMSClient
-from config.settings import PROJECT_ROOT, settings
+from config.settings import PROJECT_ROOT, VOICE_SCRIPT, settings
 
 logger = logging.getLogger(__name__)
-_COPY = yaml.safe_load((PROJECT_ROOT / "config/voice.yaml").read_text(encoding="utf-8"))
+_BASE_COPY = yaml.safe_load((PROJECT_ROOT / "config/voice.yaml").read_text(encoding="utf-8"))
+_COPY = {language: {**templates, **VOICE_SCRIPT[language]} for language, templates in _BASE_COPY.items()}
 _IST = ZoneInfo("Asia/Kolkata")
 _TWILIO_SID = re.compile(r"CA[a-zA-Z0-9]{1,32}")
 _LOG_PHONE = re.compile(r"(?<!\d)\+?(?:\(?\d\)?[ \t.()/\-]*){6,}\d")
@@ -228,9 +229,26 @@ def record_status(call_id, status, duration=None, sid=None):
 
 
 def _say(root, call, key, **fields):
-    ET.SubElement(root, "Say", voice="Polly.Aditi", language=call["language"]).text = (
-        _COPY[call["language"]][key].format(**fields)
-    )
+    language = call["language"]
+    voice = settings.voice_tts_hi if language == "hi-IN" else settings.voice_tts_en
+    ET.SubElement(root, "Say", voice=voice, language=language).text = _COPY[language][key].format(**fields)
+
+
+def _spoken_day(call):
+    scheduled = date.fromisoformat(call["scheduled_date"])
+    today = datetime.now(_IST).date()
+    copy = _COPY[call["language"]]
+    if scheduled == today:
+        return copy["today"]
+    if scheduled == today + timedelta(days=1):
+        return copy["tomorrow"].lower()
+    return copy["weekdays"][scheduled.weekday()]
+
+
+def _response():
+    root = ET.Element("Response")
+    ET.SubElement(root, "Pause", length="1")
+    return root
 
 
 def _xml(root):
@@ -244,20 +262,21 @@ def menu_twiml(call):
     if not _eligible(shipment) or call["status"] in _TERMINAL:
         return closing_twiml(call, "unavailable")
     brand = mask_text(shipment["brand"], shipment["customer_phone"], shipment["address_line1"])[0]
-    tomorrow = (datetime.now(_IST).date() + timedelta(days=1)).isoformat()
-    day = _COPY[call["language"]]["tomorrow"] if call["scheduled_date"] == tomorrow else call["scheduled_date"]
-    root = ET.Element("Response")
+    last_four = call["awb"][-4:]
+    reference = (_COPY[call["language"]]["reference"].format(last_four=last_four)
+                 if len(last_four) == 4 and last_four.isdecimal() else "")
+    root = _response()
     gather = ET.SubElement(root, "Gather", input="dtmf speech", numDigits="1", timeout="6",
                            language="en-IN", hints="reschedule, kal, tomorrow, cancel, return, agent",
                            action=callback_url("gather", call["id"]), method="POST")
-    _say(gather, call, "menu", brand=brand, last_four=call["awb"][-4:], day=day)
+    _say(gather, call, "menu", brand=brand, reference=reference, day=_spoken_day(call))
     _say(root, call, "no_input")
     return _xml(root)
 
 
 def closing_twiml(call, result):
-    root = ET.Element("Response")
-    _say(root, call, result, scheduled_date=call["scheduled_date"])
+    root = _response()
+    _say(root, call, result, day=_spoken_day(call))
     return _xml(root)
 
 

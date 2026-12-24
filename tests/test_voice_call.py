@@ -50,6 +50,8 @@ def voice_api(tmp_path, monkeypatch, request):
     monkeypatch.setattr(settings, "voice_enabled", True)
     monkeypatch.setattr(settings, "voice_validate_twilio_signature", False)
     monkeypatch.setattr(settings, "voice_send_status_callback", False)
+    for field in ("voice_tts_hi", "voice_tts_en"):
+        monkeypatch.setattr(settings, field, type(settings).model_fields[field].default)
     with TestClient(app) as api:
         with get_connection() as conn:
             upsert_ndr_event(conn, {
@@ -99,11 +101,37 @@ def test_twilio_uses_minimal_trial_payload_and_returns_valid_twiml(voice_api, mo
             "action": f"https://voice.example.test/api/voice/gather/{call['id']}", "method": "POST",
         }
         prompt = gather.find("Say")
-        assert prompt.attrib == {"voice": "Polly.Aditi", "language": "hi-IN"}
+        assert prompt.attrib == {"voice": "Polly.Kajal-Neural", "language": "hi-IN"}
+        assert prompt.text.startswith("नमस्ते। यह डिलीवरी की तरफ़ से कॉल है।")
         assert "Demo & Co" in prompt.text and "5432" in prompt.text and AWB not in prompt.text
-        assert [element.tag for element in root] == ["Gather", "Say", "Hangup"]
+        assert [element.tag for element in root] == ["Pause", "Gather", "Say", "Hangup"]
+        assert root[0].attrib == {"length": "1"}
     assert api.post(f"/api/ops/voice-calls/{call['id']}/simulate", json={"digits": "1"}).status_code == 409
     assert DESTINATION not in api.get(ATTEMPTS).text and OVERRIDE not in api.get(ATTEMPTS).text
+
+
+@pytest.mark.parametrize("language, voice, menu_start, closing_start", [
+    ("hi-IN", "Google.hi-IN-Chirp3-HD-Aoede", "नमस्ते।", "आपकी बात डिलीवरी डेस्क तक"),
+    ("en-IN", "Google.en-IN-Chirp3-HD-Aoede", "Hello. This is Dellivery.", "We've passed your request"),
+])
+def test_tts_env_overrides_are_used_in_menu_and_closing(voice_api, monkeypatch, language, voice, menu_start, closing_start):
+    api, _, _ = voice_api
+    monkeypatch.setenv("VOICE_TTS_HI", "Google.hi-IN-Chirp3-HD-Aoede")
+    monkeypatch.setenv("VOICE_TTS_EN", "Google.en-IN-Chirp3-HD-Aoede")
+    configured = type(settings)(_env_file=None)
+    monkeypatch.setattr(settings, "voice_tts_hi", configured.voice_tts_hi)
+    monkeypatch.setattr(settings, "voice_tts_en", configured.voice_tts_en)
+    call_id = start(api, json={"language": language})["id"]
+
+    menu = ET.fromstring(api.get(f"/api/voice/twiml/{call_id}").content)
+    closing = ET.fromstring(api.post(f"/api/voice/gather/{call_id}", data={"Digits": "3"}).content)
+
+    for response in (menu, closing):
+        assert response[0].tag == "Pause" and response[0].attrib == {"length": "1"}
+        assert all(say.attrib == {"voice": voice, "language": language} for say in response.iter("Say"))
+    assert menu.find("Gather/Say").text.startswith(menu_start)
+    assert AWB not in menu.find("Gather/Say").text
+    assert closing.find("Say").text.startswith(closing_start)
 
 
 def test_twilio_status_callbacks_are_opt_in(voice_api, monkeypatch):
@@ -162,7 +190,7 @@ def test_gather_updates_shipment_with_voice_idempotency_key(voice_api, monkeypat
     assert all(r.status_code == 200 for r in results)
     assert results[0].content == results[1].content
     root = ET.fromstring(results[0].content)
-    assert root.find("Say").attrib == {"voice": "Polly.Aditi", "language": "en-IN"}
+    assert root.find("Say").attrib == {"voice": "Polly.Kajal-Neural", "language": "en-IN"}
     assert root.find("Hangup") is not None
     write, = writes
     assert write.url.path == f"/v1/shipments/{AWB}/{action}"
