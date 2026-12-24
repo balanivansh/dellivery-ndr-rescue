@@ -8,13 +8,16 @@ from fastapi.staticfiles import StaticFiles
 from app.api import chat, eval, events, ops
 from app.api.webhooks import router as tms_router
 from app.db.database import get_connection, init_db
+from app.db.demo_seed import seed_demo_if_empty
 from app.db.seed import seed_brands
-from config.settings import PROJECT_ROOT
+from config.settings import PROJECT_ROOT, settings
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    if settings.demo_seed_enabled():
+        seed_demo_if_empty(settings.database_path, settings.demo_seed_db_path)
     seed_brands()
     yield
 

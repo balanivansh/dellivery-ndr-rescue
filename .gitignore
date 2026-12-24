@@ -1,6 +1,7 @@
 .venv/
 .env
 *.db
+!data/demo_seed.db
 __pycache__/
 .pytest_cache/
 node_modules/

@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app/ ./app/
 COPY config/ ./config/
 COPY prompts/ ./prompts/
+# The build context allows only the benchmark journal and sanitized demo snapshot here.
 COPY data/ ./data/
 COPY --from=frontend /build/frontend/dist ./frontend/dist
 EXPOSE 8000

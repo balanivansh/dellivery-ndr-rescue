@@ -22,7 +22,7 @@ class Connection(sqlite3.Connection):
 def get_connection(db_path: Path | str | None = None) -> Iterator[Connection]:
     path = Path(db_path or settings.database_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path, factory=Connection)
+    connection = sqlite3.connect(path, factory=Connection, uri=True)
     connection.row_factory = sqlite3.Row
     try:
         connection.execute("PRAGMA journal_mode=WAL")

@@ -4,11 +4,14 @@ Recover failed delivery attempts through multilingual customer chat, guided Ops 
 
 ## Live demo links
 
-| Surface | Deployment URL placeholder |
+| Surface | URL |
 | --- | --- |
-| Ops Console | `https://<deployment-host>/ops` |
-| Customer chat | `https://<deployment-host>/chat/<sandbox-awb>` |
-| API / DB health | `https://<deployment-host>/health` |
+| Ops Console | [Live Ops](https://dellivery-ndr-rescue-o5x5.onrender.com/ops) |
+| Customer chat | [Hinglish address demo](https://dellivery-ndr-rescue-o5x5.onrender.com/chat/DLVSE95B1198) |
+| Customer chat | [English takeover demo](https://dellivery-ndr-rescue-o5x5.onrender.com/chat/DLVSE83D61BC) |
+| API / DB health | [Health check](https://dellivery-ndr-rescue-o5x5.onrender.com/health) |
+
+The final live evaluation matched **284/300 (94.7%)** overall and **210/220 (95.5%)** on the blind set, with **0 PII leaks**, **0 forbidden promises**, and an estimated **₹0.1268 per rescue**.
 
 ## How it works
 
@@ -57,7 +60,9 @@ docker run --rm --env-file .env -e DATABASE_PATH=/srv/ndr/data/ndr_rescue.db \
   -v ndr-data:/srv/ndr/data -p 8000:8000 dellivery-ndr-rescue
 ```
 
-The [Render blueprint](render.yaml) deploys the same container and checks `/health`. Attach persistent storage and point `DATABASE_PATH` at it if you need SQLite records to survive redeploys.
+The [Render blueprint](render.yaml) deploys the same container and checks `/health`. The image includes a sanitized eight-shipment snapshot at `data/demo_seed.db`. On startup, the app copies it into an empty live database before serving requests, so a replacement Free-tier container starts with populated dashboards and two open chats. Use persistent storage for live changes that need to survive a replacement.
+
+`DEMO_SEED_DB_PATH` selects the snapshot. Seeding defaults to enabled for the standard live SQLite path outside pytest. Set `AUTO_SEED_DEMO_ON_EMPTY=true` to opt in on a custom database path, or `false` to disable it. A database with shipments takes precedence over the snapshot.
 
 ## Seed the live sandbox demo
 
@@ -67,7 +72,7 @@ Start the app with the same sandbox `TMS_API_KEY` as the command and at least on
 python scripts/seed_demo.py --base-url http://127.0.0.1:8000
 ```
 
-Use your deployed app URL to seed Render. Rerunning the same URL and `--batch` label reuses the same eight sandbox shipments. The seeder verifies live outcomes and successful audited TMS writes, escalates one no-reply case, and prints the two open chat URLs.
+Use your deployed app URL to create a fresh sandbox batch on Render. Rerunning the same URL and `--batch` label reuses the same eight sandbox shipments. The script verifies live outcomes and audited TMS writes, escalates one no-reply case, and prints the two open chat URLs. To refresh the baked-in snapshot, run the script against a clean local database with automatic seeding disabled, then sanitize the resulting SQLite snapshot before packaging it.
 
 ## Run the 300-chat evaluation
 
