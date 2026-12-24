@@ -44,8 +44,9 @@ def upsert_ndr_event(
     if "status" in values:
         updates = updates.replace(
             "status=excluded.status",
-            """status=CASE WHEN shipments.status IN
-               ('rescued_reattempt','rescued_address','rescued_prepaid','rto_confirmed','opted_out')
+            """status=CASE
+               WHEN shipments.status IN ('rescued_reattempt','rescued_address','rescued_prepaid','rto_confirmed','opted_out')
+                 OR (shipments.status='escalated' AND excluded.status='open')
                THEN shipments.status ELSE excluded.status END""",
         )
     conn.execute(

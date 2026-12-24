@@ -19,14 +19,14 @@ def escalation_rows():
     with get_connection() as conn:
         rows = conn.execute("""
             SELECT s.awb, s.brand, s.reason_code, COALESCE(c.language, s.preferred_language, 'en') AS language,
-                   s.status, s.cod_amount, COALESCE(c.escalated_to_ops, 0) AS escalated_to_ops,
+                   s.status, s.cod_amount, (COALESCE(c.escalated_to_ops, 0) OR s.status='escalated') AS escalated_to_ops,
                    COALESCE(c.reminder_sent, 0) AS reminder_sent,
                    MAX(s.updated_at, COALESCE(c.updated_at, s.updated_at)) AS updated_at,
                    s.customer_phone, s.address_line1
             FROM shipments s LEFT JOIN conversations c ON c.rowid=(
                 SELECT rowid FROM conversations WHERE awb=s.awb ORDER BY rowid DESC LIMIT 1
             )
-            WHERE s.opted_out=0 AND (c.escalated_to_ops=1 OR (
+            WHERE s.opted_out=0 AND (c.escalated_to_ops=1 OR s.status='escalated' OR (
                 s.status='open' AND (s.human_takeover=1 OR (c.state='open' AND c.reminder_sent=1))
             ))
             ORDER BY updated_at DESC, s.awb

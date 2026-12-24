@@ -1,0 +1,24 @@
+en-IN:
+  menu: >-
+    Namaste, this is Dellivery calling about your {brand} order ending in {last_four}.
+    Press 1 or say reschedule for {day} between 10 AM and 2 PM.
+    Press 2 or say cancel to return the order. Press 3 for an Ops agent.
+  tomorrow: Tomorrow
+  no_input: We couldn't hear a selection. Thank you for your time. Goodbye.
+  unavailable: We couldn't update this delivery by phone. Please contact the delivery desk. Goodbye.
+  processing: We are processing your request. Thank you. Goodbye.
+  reattempt: Your delivery has been rescheduled for {scheduled_date} between 10 AM and 2 PM. Thank you.
+  rto: Your return to sender is confirmed. Thank you.
+  agent: The delivery desk will review your shipment. Thank you.
+hi-IN:
+  menu: >-
+    नमस्ते, यह Dellivery की कॉल है। आपके {brand} ऑर्डर के आखिरी चार अंक {last_four} हैं।
+    {day} सुबह 10 से दोपहर 2 बजे तक दोबारा डिलीवरी के लिए 1 दबाएँ या reschedule कहें।
+    पार्सल लौटाने के लिए 2 दबाएँ या cancel कहें। डिलीवरी डेस्क के लिए 3 दबाएँ।
+  tomorrow: कल
+  no_input: हमें आपका जवाब सुनाई नहीं दिया। आपका धन्यवाद।
+  unavailable: फ़ोन से यह बदलाव नहीं हो पाया। कृपया डिलीवरी डेस्क से संपर्क करें। धन्यवाद।
+  processing: आपके अनुरोध पर काम हो रहा है। धन्यवाद।
+  reattempt: आपकी डिलीवरी {scheduled_date} को सुबह 10 से दोपहर 2 बजे के बीच फिर तय कर दी गई है। धन्यवाद।
+  rto: पार्सल भेजने वाले को लौटाने की पुष्टि हो गई है। धन्यवाद।
+  agent: डिलीवरी डेस्क आपकी शिपमेंट की समीक्षा करेगी। धन्यवाद।

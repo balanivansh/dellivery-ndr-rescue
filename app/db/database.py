@@ -97,6 +97,21 @@ CREATE TABLE IF NOT EXISTS brand_configs (
     allowed_languages_json TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS voice_calls (
+    id TEXT PRIMARY KEY, awb TEXT NOT NULL REFERENCES shipments(awb),
+    provider TEXT NOT NULL CHECK (provider IN ('twilio', 'simulator')),
+    provider_call_sid TEXT,
+    language TEXT NOT NULL CHECK (language IN ('hi-IN', 'en-IN')),
+    status TEXT NOT NULL CHECK (status IN ('queued', 'ringing', 'in-progress', 'completed',
+                                           'no-answer', 'busy', 'failed')),
+    dtmf_or_speech TEXT, mapped_action TEXT, tms_idempotency_key TEXT,
+    duration_seconds INTEGER NOT NULL DEFAULT 0, estimated_cost_inr REAL NOT NULL DEFAULT 0,
+    scheduled_date TEXT NOT NULL,
+    action_state TEXT CHECK (action_state IN ('processing', 'applied', 'failed')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS voice_calls_awb_idx ON voice_calls(awb, created_at);
 """ + AUDIT_SCHEMA
 
 

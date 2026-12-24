@@ -1,7 +1,56 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Bell, ChevronRight, CirclePause, CloudUpload, Download, History, MessageSquare, Search, Send, X } from 'lucide-react'
+import { ArrowUpRight, Bell, ChevronRight, CirclePause, CloudUpload, Download, History, MessageSquare, PhoneCall, Search, Send, X } from 'lucide-react'
 import { api, humanize, money, timestamp, useResource } from './api'
 import { Brand, Empty, languages, Notice, reasons, Section, Status, statuses } from './components'
+
+const activeCallStatuses = ['queued', 'ringing', 'in-progress']
+
+function callLabel(call) {
+  if (call.action_state === 'failed') return 'Action failed'
+  if (call.action_state === 'applied') {
+    return { reattempt: 'Rescheduled via Voice', rto: 'RTO via Voice', agent: 'Escalated via Voice' }[call.mapped_action]
+  }
+  return { 'in-progress': 'In Progress', 'no-answer': 'No Answer' }[call.status] || humanize(call.status)
+}
+
+function VoiceCalls({ awb, refreshKey }) {
+  const path = '/api/ops/shipments/' + encodeURIComponent(awb)
+  const { data, error, refresh } = useResource(path + '/voice-calls', refreshKey)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const calls = data?.voice_calls || []
+  const latest = calls[0]
+  const active = latest && (activeCallStatuses.includes(latest.status) || latest.action_state === 'processing')
+  const canTrigger = data?.enabled && data.eligible
+  const canSimulate = canTrigger && active && latest.provider === 'simulator'
+
+  async function submit(url, body) {
+    setBusy(true)
+    setFailure('')
+    try { await api(url, 'POST', body) }
+    catch (error) { setFailure(error.message) }
+    finally { refresh(); setBusy(false) }
+  }
+
+  if (!canTrigger && !calls.length && !error) return null
+  return <Section title="Voice calls"
+    action={canTrigger && <button className="btn" disabled={busy || active}
+      onClick={() => submit(path + '/voice-call')}><PhoneCall size={15} />Trigger Voice Call</button>}>
+    <Notice error>{error || failure}</Notice>
+    {canSimulate && <div className="flex flex-wrap gap-2 px-4 pb-3">
+      {[['1', 'Simulate: Press 1 Reschedule'], ['2', 'Press 2 RTO'], ['3', 'Press 3 Ops'], ['no-answer', 'No Answer']].map(([digits, label]) =>
+        <button key={digits} className="btn btn-small" disabled={busy}
+          onClick={() => submit('/api/ops/voice-calls/' + encodeURIComponent(latest.id) + '/simulate', { digits })}>{label}</button>
+      )}
+    </div>}
+    {calls.length > 0 && <ol className="timeline">{calls.map(call => <li key={call.id}>
+      <span className="square indigo"><PhoneCall size={14} /></span>
+      <div><strong className={'pill ' + (call.action_state === 'applied' ? 'green' : 'neutral')}>{callLabel(call)}</strong>
+        <time>{timestamp(call.created_at)} · {humanize(call.provider)} · {call.language}
+          {call.duration_seconds ? ' · ' + call.duration_seconds + ' s · ' + money(call.estimated_cost_inr) : ''}</time></div>
+    </li>)}</ol>}
+  </Section>
+}
 
 function Drawer({ awb, close, refreshKey }) {
   const { data, error } = useResource('/api/ops/shipments/' + encodeURIComponent(awb), refreshKey)
@@ -37,6 +86,7 @@ function Drawer({ awb, close, refreshKey }) {
       {shipment && <>
         <div className="flex flex-wrap items-center gap-2"><Brand brand={shipment.brand} /><Status row={{ ...shipment, ...conversation }} /><span className="muted text-sm">COD {money(shipment.cod_amount)}</span></div>
         <a className="btn self-start" href={'/chat/' + encodeURIComponent(awb)} target="_blank" rel="noreferrer"><ArrowUpRight size={16} />Open customer chat</a>
+        <VoiceCalls awb={awb} refreshKey={refreshKey} />
         <Section title="Conversation" subtitle={shipment.human_takeover ? 'AI paused · Desk in control' : 'Automated replies enabled'}>
           <div className="flex gap-2 flex-wrap px-4 pb-4">
             <button className={'btn ' + (shipment.human_takeover ? 'active-control' : '')} disabled={!conversation || busy || Boolean(shipment.opted_out)}

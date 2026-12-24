@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import chat, eval, events, ops
+from app.api import chat, eval, events, ops, voice
 from app.api.webhooks import router as tms_router
 from app.db.database import get_connection, init_db
 from app.db.demo_seed import seed_demo_if_empty
@@ -28,6 +28,7 @@ app.include_router(eval.router)
 app.include_router(chat.router)
 app.include_router(ops.router)
 app.include_router(events.router)
+app.include_router(voice.router)
 
 
 @app.get("/health")

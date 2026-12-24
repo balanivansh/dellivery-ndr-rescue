@@ -121,15 +121,17 @@ class TMSClient:
             response.raise_for_status()
             return body
 
-    async def _write(self, path, action, payload, api_key, awb=None):
-        # Non-shipment writes use a credential scope because they have no AWB.
-        credential = sha256(self._effective_key(api_key).encode()).hexdigest()
-        scope = awb or credential[:16]
-        key_parts = [scope, action, payload]
-        if self._effective_key(api_key) != settings.tms_api_key:
-            key_parts.append(credential)
-        digest = sha256(_json(key_parts).encode()).hexdigest()[:16]
-        key = f"ndr-{quote(scope, safe='')}-{action}-{digest}"
+    async def _write(self, path, action, payload, api_key, awb=None, *, idempotency_key=None):
+        key = idempotency_key
+        if key is None:
+            # Non-shipment writes use a credential scope because they have no AWB.
+            credential = sha256(self._effective_key(api_key).encode()).hexdigest()
+            scope = awb or credential[:16]
+            key_parts = [scope, action, payload]
+            if self._effective_key(api_key) != settings.tms_api_key:
+                key_parts.append(credential)
+            digest = sha256(_json(key_parts).encode()).hexdigest()[:16]
+            key = f"ndr-{quote(scope, safe='')}-{action}-{digest}"
         if awb is None:
             # These endpoints have no local shipment to audit. TMS still deduplicates retries.
             return await self._request("POST", path, api_key=api_key, payload=payload,
@@ -227,7 +229,7 @@ class TMSClient:
     async def get_shipment(self, awb, *, api_key=None):
         return await self._request("GET", self._shipment_path(awb), api_key=api_key)
 
-    async def schedule_reattempt(self, awb, date, slot, note="", *, api_key=None):
+    async def schedule_reattempt(self, awb, date, slot, note="", *, api_key=None, idempotency_key=None):
         delivery_date = _parse_date(date)
         today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
         if not today <= delivery_date <= today + timedelta(days=3) or delivery_date.weekday() == 6:
@@ -235,7 +237,8 @@ class TMSClient:
         if slot not in {"morning", "afternoon", "evening"}:
             raise ValueError("Invalid re-attempt slot")
         payload = {"date": delivery_date.isoformat(), "slot": slot, "note": note}
-        return await self._write(f"{self._shipment_path(awb)}/reattempt", "reattempt", payload, api_key, awb)
+        return await self._write(f"{self._shipment_path(awb)}/reattempt", "reattempt", payload, api_key, awb,
+                                 idempotency_key=idempotency_key)
 
     async def update_address(self, awb, line1, landmark, city, pincode, *, api_key=None):
         payload = {"line1": line1, "landmark": landmark, "city": city, "pincode": pincode}
@@ -245,8 +248,9 @@ class TMSClient:
         return await self._write(f"{self._shipment_path(awb)}/payment-mode", "payment-mode",
                                  {"mode": "prepaid"}, api_key, awb)
 
-    async def confirm_rto(self, awb, reason, *, api_key=None):
-        return await self._write(f"{self._shipment_path(awb)}/rto", "rto", {"reason": reason}, api_key, awb)
+    async def confirm_rto(self, awb, reason, *, api_key=None, idempotency_key=None):
+        return await self._write(f"{self._shipment_path(awb)}/rto", "rto", {"reason": reason}, api_key, awb,
+                                 idempotency_key=idempotency_key)
 
     async def record_opt_out(self, awb, *, api_key=None):
         return await self._write(f"{self._shipment_path(awb)}/opt-out", "opt-out", {}, api_key, awb)

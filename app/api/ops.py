@@ -124,7 +124,8 @@ def list_shipments(status: str | None = None, reason_code: str | None = None,
     for column, value in (
         ("s.status", status), ("s.reason_code", reason_code), ("s.brand", brand),
         ("COALESCE(c.language, s.preferred_language)", language),
-        ("COALESCE(c.escalated_to_ops, 0)", escalated), ("s.human_takeover", human_takeover),
+        ("(COALESCE(c.escalated_to_ops, 0) OR s.status='escalated')", escalated),
+        ("s.human_takeover", human_takeover),
     ):
         if value is not None:
             conditions.append(f"{column}=?")
@@ -141,10 +142,12 @@ def list_shipments(status: str | None = None, reason_code: str | None = None,
                         UNION ALL
                         SELECT awb, MAX(created_at) AS activity_at
                         FROM tms_write_audit WHERE awb IS NOT NULL GROUP BY awb
+                        UNION ALL
+                        SELECT awb, MAX(updated_at) AS activity_at FROM voice_calls GROUP BY awb
                     ) GROUP BY awb
                 )
                 SELECT s.*, c.id AS conversation_id, c.language, c.state, c.outcome_action,
-                       c.resolved_at, c.escalated_to_ops
+                       c.resolved_at, (COALESCE(c.escalated_to_ops, 0) OR s.status='escalated') AS escalated_to_ops
                 FROM shipments s {_LATEST} LEFT JOIN activity a ON a.awb=s.awb
                 WHERE {where}
                 ORDER BY a.latest IS NULL, a.latest DESC, s.updated_at DESC, s.awb""", params,
@@ -259,12 +262,27 @@ def metrics():
                                             AND m.sender IN ('agent','human_agent'))
                                 THEN created_at END) AS contacted_at
                 FROM conversations GROUP BY awb
+            ), voice_activity AS (
+                SELECT awb, SUM(estimated_cost_inr) AS cost,
+                       MIN(CASE WHEN status IN ('in-progress','completed') OR action_state='applied'
+                                THEN created_at END) AS contacted_at,
+                       MIN(CASE WHEN action_state='applied' AND mapped_action IN ('reattempt','rto')
+                                THEN updated_at END) AS resolved_at
+                FROM voice_calls GROUP BY awb
             )
             SELECT s.status, s.opted_out, s.brand, s.reason_code, c.state,
                    COALESCE(c.language,s.preferred_language,'unknown') AS language,
-                   a.contacted_at IS NOT NULL AS contacted, a.resolved_at IS NOT NULL AS resolved,
-                   a.contacted_at, a.resolved_at, a.escalated, COALESCE(a.cost,0) AS cost
+                   COALESCE(a.contacted_at, v.contacted_at) IS NOT NULL AS contacted,
+                   (a.resolved_at IS NOT NULL OR (
+                        v.resolved_at IS NOT NULL AND s.status IN ('rescued_reattempt','rto_confirmed')
+                   )) AS resolved,
+                   COALESCE(a.contacted_at, v.contacted_at) AS contacted_at,
+                   COALESCE(a.resolved_at, CASE WHEN s.status IN ('rescued_reattempt','rto_confirmed')
+                                              THEN v.resolved_at END) AS resolved_at,
+                   (COALESCE(a.escalated,0) OR s.status='escalated') AS escalated,
+                   COALESCE(a.cost,0) + COALESCE(v.cost,0) AS cost
             FROM shipments s {_LATEST} LEFT JOIN activity a ON a.awb=s.awb
+                                       LEFT JOIN voice_activity v ON v.awb=s.awb
         """)]
         models = model_usage_snapshot(conn)
     for row in rows:

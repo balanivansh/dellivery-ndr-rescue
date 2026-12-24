@@ -74,6 +74,14 @@ python scripts/seed_demo.py --base-url http://127.0.0.1:8000
 
 Use your deployed app URL to create a fresh sandbox batch on Render. Rerunning the same URL and `--batch` label reuses the same eight sandbox shipments. The script verifies live outcomes and audited TMS writes, escalates one no-reply case, and prints the two open chat URLs. To refresh the baked-in snapshot, run the script against a clean local database with automatic seeding disabled, then sanitize the resulting SQLite snapshot before packaging it.
 
+## Voice fallback
+
+In Fatima’s Ops Desk, open an escalated shipment or an open **Customer not reachable** shipment and select **Trigger Voice Call**. The default simulator exposes reschedule, return, Ops escalation, and no-answer choices. Reschedule and return use the configured TMS sandbox and generate audited writes. The simulator needs a valid sandbox TMS key.
+
+For outbound calls, set `VOICE_PROVIDER=twilio`, `PUBLIC_BASE_URL` to the public HTTPS app URL, and configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM_NUMBER`. Use `VOICE_DEMO_TO_NUMBER` for a verified trial destination and enable `VOICE_VALIDATE_TWILIO_SIGNATURE=true` to verify callbacks. Set `VOICE_ENABLED=false` to disable dialing and callbacks.
+
+Voice reschedules skip Sundays. The TMS payload uses its standard `morning` slot and records the requested 10 AM–2 PM IST window in the scheduling note.
+
 ## Run the 300-chat evaluation
 
 Place `sample_conversations.jsonl` in `data/`. The optional `ndr_events.jsonl` supplies shipment fields by AWB or NDR ID. A minimal input record looks like this:

@@ -1,6 +1,7 @@
 import os
 import sys
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,6 +32,16 @@ class Settings(BaseSettings):
     google_sheets_spreadsheet_id: str = ""
     google_sheets_webhook_url: str = ""
     google_sheets_webhook_token: str = ""
+    voice_enabled: bool = True
+    voice_provider: Literal["twilio", "simulator"] = "simulator"
+    public_base_url: str = ""
+    twilio_base_url: str = "https://api.twilio.com"
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_from_number: str = ""
+    voice_demo_to_number: str = ""
+    voice_validate_twilio_signature: bool = False
+    voice_cost_per_minute_inr: float = Field(default=1.2, ge=0, allow_inf_nan=False)
 
     def demo_seed_enabled(self) -> bool:
         if self.auto_seed_demo_on_empty is not None:
