@@ -27,12 +27,15 @@ ATTEMPTS = f"/api/ops/shipments/{AWB}/voice-calls"
 
 
 @pytest.fixture
-def voice_api(tmp_path, monkeypatch):
+def voice_api(tmp_path, monkeypatch, request):
     dialed, writes = [], []
+    twilio_error = getattr(request, "param", None)
 
     def handle(request):
         if request.url.host == "api.twilio.com":
             dialed.append(request)
+            if twilio_error is not None:
+                return httpx.Response(400, **twilio_error)
             return httpx.Response(201, json={"sid": SID})
         writes.append(request)
         return httpx.Response(200, json={"ok": True})
@@ -46,6 +49,7 @@ def voice_api(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "voice_provider", "simulator")
     monkeypatch.setattr(settings, "voice_enabled", True)
     monkeypatch.setattr(settings, "voice_validate_twilio_signature", False)
+    monkeypatch.setattr(settings, "voice_send_status_callback", False)
     with TestClient(app) as api:
         with get_connection() as conn:
             upsert_ndr_event(conn, {
@@ -69,22 +73,20 @@ def start(api, **kwargs):
     return response.json()
 
 
-def test_twilio_uses_url_callbacks_and_returns_valid_twiml(voice_api, monkeypatch):
+def test_twilio_uses_minimal_trial_payload_and_returns_valid_twiml(voice_api, monkeypatch):
     api, dialed, writes = voice_api
     twilio_mode(monkeypatch)
+    monkeypatch.setattr(settings, "public_base_url", "https://voice.example.test/")
     call = start(api)
     assert call["provider"] == "twilio" and call["provider_call_sid"] == SID and call["language"] == "hi-IN"
     request, = dialed
     assert request.method == "POST"
     assert request.url.path == f"/2010-04-01/Accounts/{settings.twilio_account_sid}/Calls.json"
     form = parse_qs(request.content.decode())
-    assert form["To"] == [OVERRIDE]
-    assert form["From"] == [settings.twilio_from_number]
-    assert form["Url"] == [f"https://voice.example.test/api/voice/twiml/{call['id']}"]
-    assert form["StatusCallback"] == [f"https://voice.example.test/api/voice/status/{call['id']}"]
-    assert form["Method"] == form["StatusCallbackMethod"] == ["POST"]
-    assert set(form["StatusCallbackEvent"]) == {"initiated", "ringing", "answered", "completed"}
-    assert all(key.casefold() != "twiml" for key in form)
+    assert form == {
+        "To": [OVERRIDE], "From": [settings.twilio_from_number],
+        "Url": [f"https://voice.example.test/api/voice/twiml/{call['id']}"],
+    }
     assert not writes
     for method in ("GET", "POST"):
         response = api.request(method, f"/api/voice/twiml/{call['id']}")
@@ -102,6 +104,45 @@ def test_twilio_uses_url_callbacks_and_returns_valid_twiml(voice_api, monkeypatc
         assert [element.tag for element in root] == ["Gather", "Say", "Hangup"]
     assert api.post(f"/api/ops/voice-calls/{call['id']}/simulate", json={"digits": "1"}).status_code == 409
     assert DESTINATION not in api.get(ATTEMPTS).text and OVERRIDE not in api.get(ATTEMPTS).text
+
+
+def test_twilio_status_callbacks_are_opt_in(voice_api, monkeypatch):
+    api, dialed, _ = voice_api
+    twilio_mode(monkeypatch)
+    monkeypatch.setattr(settings, "voice_send_status_callback", True)
+
+    call = start(api)
+
+    request, = dialed
+    assert parse_qs(request.content.decode()) == {
+        "To": [OVERRIDE], "From": [settings.twilio_from_number],
+        "Url": [f"https://voice.example.test/api/voice/twiml/{call['id']}"],
+        "Method": ["POST"], "StatusCallbackMethod": ["POST"],
+        "StatusCallback": [f"https://voice.example.test/api/voice/status/{call['id']}"],
+        "StatusCallbackEvent": ["initiated", "ringing", "answered", "completed"],
+    }
+
+
+@pytest.mark.parametrize("voice_api, expected_code, expected_message", [
+    ({"json": {"code": 0, "message": f"Create rejected for {OVERRIDE}, +1 (202) 555-0170 and demo-token",
+               "more_info": "unrelated response field"}}, 0, "Create rejected"),
+    ({"text": "demo-token in a non-JSON upstream response"}, None, "unavailable"),
+], indirect=["voice_api"])
+def test_twilio_errors_log_only_redacted_diagnostics(voice_api, monkeypatch, caplog, expected_code, expected_message):
+    api, _, _ = voice_api
+    twilio_mode(monkeypatch)
+
+    response = api.post(TRIGGER)
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == (
+        "Twilio could not start the call" + (f" (Twilio code {expected_code})" if expected_code is not None else "")
+    )
+    assert api.get(ATTEMPTS).json()["voice_calls"][0]["status"] == "failed"
+    assert f"Twilio call create failed: status=400 twilio_code={expected_code}" in caplog.text
+    assert expected_message in caplog.text
+    for secret in (OVERRIDE, "+1 (202) 555-0170", "demo-token", "unrelated response field"):
+        assert secret not in caplog.text and secret not in response.text
 
 
 @pytest.mark.parametrize("form, action, status", [

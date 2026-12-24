@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     twilio_from_number: str = ""
     voice_demo_to_number: str = ""
     voice_validate_twilio_signature: bool = False
+    voice_send_status_callback: bool = False
     voice_cost_per_minute_inr: float = Field(default=1.2, ge=0, allow_inf_nan=False)
 
     def demo_seed_enabled(self) -> bool:

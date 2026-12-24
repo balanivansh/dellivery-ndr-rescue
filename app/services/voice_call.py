@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from datetime import datetime, timedelta
 from urllib.parse import quote, urlsplit
@@ -16,9 +17,11 @@ from app.safety.pii_masker import mask_text
 from app.tms.client import TMSClient
 from config.settings import PROJECT_ROOT, settings
 
+logger = logging.getLogger(__name__)
 _COPY = yaml.safe_load((PROJECT_ROOT / "config/voice.yaml").read_text(encoding="utf-8"))
 _IST = ZoneInfo("Asia/Kolkata")
 _TWILIO_SID = re.compile(r"CA[a-zA-Z0-9]{1,32}")
+_LOG_PHONE = re.compile(r"(?<!\d)\+?(?:\(?\d\)?[ \t.()/\-]*){6,}\d")
 _TERMINAL = {"completed", "no-answer", "busy", "failed"}
 _PROGRESS = {"queued": 0, "ringing": 1, "in-progress": 2}
 _DIGITS = {"1": "reattempt", "2": "rto", "3": "agent"}
@@ -135,11 +138,12 @@ async def _dial_twilio(call, target):
     call_id = call["id"]
     account = quote(settings.twilio_account_sid, safe="")
     endpoint = f"{settings.twilio_base_url.rstrip('/')}/2010-04-01/Accounts/{account}/Calls.json"
-    data = {
-        "To": target, "From": settings.twilio_from_number, "Url": callback_url("twiml", call_id),
-        "Method": "POST", "StatusCallback": callback_url("status", call_id), "StatusCallbackMethod": "POST",
-        "StatusCallbackEvent": ["initiated", "ringing", "answered", "completed"],
-    }
+    data = {"To": target, "From": settings.twilio_from_number, "Url": callback_url("twiml", call_id)}
+    if settings.voice_send_status_callback:
+        data.update({
+            "Method": "POST", "StatusCallback": callback_url("status", call_id), "StatusCallbackMethod": "POST",
+            "StatusCallbackEvent": ["initiated", "ringing", "answered", "completed"],
+        })
     try:
         async with httpx.AsyncClient(timeout=12) as client:
             response = await client.post(endpoint, data=data,
@@ -148,6 +152,11 @@ async def _dial_twilio(call, target):
             sid = response.json()["sid"]
             if not isinstance(sid, str) or not _TWILIO_SID.fullmatch(sid):
                 raise ValueError("Invalid call SID")
+    except httpx.HTTPStatusError as exc:
+        code = _log_twilio_failure(exc.response, target)
+        record_status(call_id, "failed")
+        suffix = f" (Twilio code {code})" if code is not None else ""
+        raise HTTPException(502, "Twilio could not start the call" + suffix) from None
     except (httpx.HTTPError, TypeError, ValueError, KeyError):
         record_status(call_id, "failed")
         raise HTTPException(502, "Twilio could not start the call") from None
@@ -157,6 +166,30 @@ async def _dial_twilio(call, target):
         call = _call(conn, call_id)
         _bind_sid(conn, call, sid)
         return _call(conn, call_id)
+
+
+def _log_twilio_failure(response, target):
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+
+    code = body.get("code")
+    if not (isinstance(code, (int, str)) and re.fullmatch(r"[0-9]{1,6}", str(code))):
+        code = None
+    message = body.get("message")
+    if not isinstance(message, str):
+        message = ""
+    for value in (settings.twilio_auth_token, target, settings.twilio_from_number):
+        if value:
+            message = message.replace(value, "[REDACTED]").replace(quote(value, safe=""), "[REDACTED]")
+    message = _LOG_PHONE.sub("[PHONE]", message)
+    message = " ".join("".join(char if char.isprintable() else " " for char in message).split())[:300]
+    logger.warning("Twilio call create failed: status=%s twilio_code=%s message=%s",
+                   response.status_code, code, message or "unavailable")
+    return code
 
 
 def _bind_sid(conn, call, sid):
