@@ -87,9 +87,11 @@ def list_calls(awb):
                 "voice_calls": [dict(row) for row in rows]}
 
 
-def _event(conn, call, kind, *, chat=False, **metadata):
-    record_event(conn, call["awb"], None, kind, metadata={"call_id": call["id"], **metadata},
+def _event(conn, call, kind, *, chat=False, summary=None, conversation_id=None, **metadata):
+    record_event(conn, call["awb"], conversation_id, kind, metadata={"call_id": call["id"], **metadata},
                  idempotency_key=call["tms_idempotency_key"])
+    if summary:
+        conn.execute("UPDATE timeline_events SET summary=? WHERE id=last_insert_rowid()", (summary,))
     conn.notify(call["awb"], chat=chat)
 
 
@@ -285,8 +287,20 @@ def _apply_action(conn, call, shipment):
     awb = call["awb"]
     cid = shipment["conversation_id"]
     if action == "agent":
-        conn.execute("UPDATE shipments SET status='escalated', updated_at=CURRENT_TIMESTAMP WHERE awb=?", (awb,))
+        if cid is None:
+            # An unanswered shipment may have no chat. Give the desk a thread without sending an opener.
+            cid = uuid4().hex
+            language = shipment["preferred_language"]
+            if language not in {"en", "hi", "hinglish", "ta"}:
+                language = "hi" if call["language"] == "hi-IN" else "en"
+            conn.execute("INSERT INTO conversations (id, awb, language) VALUES (?, ?, ?)", (cid, awb, language))
+        conn.execute(
+            "UPDATE shipments SET status='escalated', human_takeover=1, updated_at=CURRENT_TIMESTAMP WHERE awb=?",
+            (awb,),
+        )
         conn.execute("UPDATE conversations SET escalated_to_ops=1, updated_at=CURRENT_TIMESTAMP WHERE id=?", (cid,))
+        record_event(conn, awb, cid, "human_takeover_toggled",
+                     metadata={"enabled": True, "source": "voice_ivr", "call_id": call["id"]})
     else:
         conn.execute("UPDATE shipments SET status=?, updated_at=CURRENT_TIMESTAMP WHERE awb=?",
                      (_RESOLUTION_STATUS[action], awb))
@@ -298,7 +312,8 @@ def _apply_action(conn, call, shipment):
             (action, json.dumps(payload), cid),
         )
     conn.execute("UPDATE voice_calls SET action_state='applied', updated_at=CURRENT_TIMESTAMP WHERE id=?", (call["id"],))
-    _event(conn, call, f"voice_{action}", chat=True, action=action)
+    summary = "Customer requested human agent via Voice IVR" if action == "agent" else None
+    _event(conn, call, f"voice_{action}", chat=True, action=action, summary=summary, conversation_id=cid)
 
 
 async def gather_input(call_id, digits=None, speech=None, sid=None):

@@ -173,19 +173,35 @@ def test_twilio_errors_log_only_redacted_diagnostics(voice_api, monkeypatch, cap
         assert secret not in caplog.text and secret not in response.text
 
 
+@pytest.fixture
+def published_updates(monkeypatch):
+    published = []
+    original = events.publish
+
+    def publish(updates):
+        published.extend(updates)
+        original(updates)
+
+    monkeypatch.setattr(events, "publish", publish)
+    return published
+
+
 @pytest.mark.parametrize("form, action, status", [
     ({"Digits": "1"}, "reattempt", "rescued_reattempt"),
     ({"Digits": "2"}, "rto", "rto_confirmed"),
     ({"SpeechResult": "tomorrow."}, "reattempt", "rescued_reattempt"),
     ({"SpeechResult": "return"}, "rto", "rto_confirmed"),
 ])
-def test_gather_updates_shipment_with_voice_idempotency_key(voice_api, monkeypatch, form, action, status):
+def test_gather_updates_shipment_with_voice_idempotency_key(
+    voice_api, monkeypatch, published_updates, form, action, status,
+):
     api, _, writes = voice_api
     twilio_mode(monkeypatch)
     chat_id = api.get(f"/api/chat/{AWB}").json()["conversation_id"]
     call = start(api, json={"language": "en-IN"})
     url = f"/api/voice/gather/{call['id']}"
     keys = f"voice-{AWB}-{call['id']}-{action}"
+    published_updates.clear()
     results = [api.post(url, data={**form, "CallSid": SID}) for _ in range(2)]
     assert all(r.status_code == 200 for r in results)
     assert results[0].content == results[1].content
@@ -206,24 +222,23 @@ def test_gather_updates_shipment_with_voice_idempotency_key(voice_api, monkeypat
     voice = api.get(ATTEMPTS).json()["voice_calls"][0]
     assert voice["mapped_action"] == action and voice["tms_idempotency_key"] == keys
     assert voice["action_state"] == "applied"
+    assert {("ops_updated", AWB), ("chat_updated", AWB)} <= set(published_updates)
 
 
-def test_gather_three_escalates_without_tms_and_notifies_ops(voice_api, monkeypatch):
+@pytest.mark.parametrize("form, existing_chat", [
+    ({"Digits": "3"}, False),
+    ({"SpeechResult": "agent"}, True),
+    ({"SpeechResult": "help"}, True),
+])
+def test_voice_agent_escalates_and_enables_takeover(voice_api, published_updates, form, existing_chat):
     api, _, writes = voice_api
-    published = []
-    original = events.publish
-
-    def publish(updates):
-        published.extend(updates)
-        original(updates)
-
-    monkeypatch.setattr(events, "publish", publish)
+    chat_id = api.get(f"/api/chat/{AWB}").json()["conversation_id"] if existing_chat else None
     call = start(api)
-    published.clear()
-    response = api.post(f"/api/voice/gather/{call['id']}", data={"Digits": "3"})
+    published_updates.clear()
+    response = api.post(f"/api/voice/gather/{call['id']}", data=form)
     assert response.status_code == 200
     assert not writes
-    assert ("ops_updated", AWB) in published and ("chat_updated", AWB) in published
+    assert {("ops_updated", AWB), ("chat_updated", AWB)} <= set(published_updates)
     with get_connection() as conn:
         upsert_ndr_event(conn, {"awb": AWB, "brand": "Demo", "reason_code": "CUSTOMER_NOT_REACHABLE",
                                 "status": "open"})
@@ -231,6 +246,27 @@ def test_gather_three_escalates_without_tms_and_notifies_ops(voice_api, monkeypa
     assert AWB in api.get("/api/ops/escalations.csv").text
     assert api.get("/api/ops/metrics").json()["escalated"] == 1
     assert api.get(ATTEMPTS).json()["voice_calls"][0]["mapped_action"] == "agent"
+
+    detail = api.get(f"/api/ops/shipments/{AWB}").json()
+    assert detail["shipment"]["human_takeover"] == 1
+    assert detail["conversation"]["escalated_to_ops"] == 1
+    cid = detail["conversation"]["id"]
+    if existing_chat:
+        assert cid == chat_id
+    else:
+        assert detail["messages"] == []
+    assert api.get(f"/api/chat/{AWB}").json()["human_takeover"] == 1
+    history = {event["event_type"]: event for event in detail["timeline_events"]}
+    assert history["human_takeover_toggled"]["conversation_id"] == cid
+    assert json.loads(history["human_takeover_toggled"]["metadata_json"])["enabled"] is True
+    assert history["voice_agent"]["summary"] == "Customer requested human agent via Voice IVR"
+
+    reply = api.post(f"/api/chat/{cid}/messages", json={"text": "Can you help with my delivery?"})
+    assert reply.status_code == 200 and reply.json()["messages"] == []
+    manual = api.post(f"/api/ops/conversations/{cid}/agent-message", json={
+        "text": "I can help with your delivery.", "agent_name": "Fatima",
+    })
+    assert manual.status_code == 200 and not writes
 
 
 def test_status_no_answer_is_audited_without_phone_and_cannot_regress(voice_api, monkeypatch):
