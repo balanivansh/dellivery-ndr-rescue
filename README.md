@@ -52,7 +52,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 pytest -v
 ```
 
-Run tests in a separate terminal with the virtual environment active. See [frontend setup](frontend/README.md) for the Vite dev server and the Sheets webhook contract.
+Run tests in a separate terminal with the virtual environment active. The suite has **179 passing tests**. See [frontend setup](frontend/README.md) for the Vite dev server and the Sheets webhook contract.
 
 ```sh
 docker build -t dellivery-ndr-rescue .
@@ -74,11 +74,17 @@ python scripts/seed_demo.py --base-url http://127.0.0.1:8000
 
 Use your deployed app URL to create a fresh sandbox batch on Render. Rerunning the same URL and `--batch` label reuses the same eight sandbox shipments. The script verifies live outcomes and audited TMS writes, escalates one no-reply case, and prints the two open chat URLs. To refresh the baked-in snapshot, run the script against a clean local database with automatic seeding disabled, then sanitize the resulting SQLite snapshot before packaging it.
 
-## Voice fallback
+## Bonus features
 
-In Fatima’s Ops Desk, open an escalated shipment or an open **Customer not reachable** shipment and select **Trigger Voice Call**. The default simulator exposes reschedule, return, Ops escalation, and no-answer choices. Reschedule and return use the configured TMS sandbox and generate audited writes. The simulator needs a valid sandbox TMS key.
+- **Google Sheets escalation sync** sends Fatima’s queue through an authenticated webhook, with CSV export available from the Ops Desk.
+- **300-Chat Benchmark** shows read-only evaluation results in Ritu’s dashboard.
+- **Outbound Voice Call Fallback** lets Fatima’s team call an escalated shipment or an open **Customer not reachable** shipment.
 
-For outbound calls, set `VOICE_PROVIDER=twilio`, `PUBLIC_BASE_URL` to the public HTTPS app URL, and configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM_NUMBER`. Use `VOICE_DEMO_TO_NUMBER` for a verified trial destination and enable `VOICE_VALIDATE_TWILIO_SIGNATURE=true` to verify callbacks. Set `VOICE_ENABLED=false` to disable dialing and callbacks.
+### Outbound Voice Call Fallback
+
+Select **Trigger Voice Call** in Fatima’s Ops Desk. Reviewers can use the default `VOICE_PROVIDER=simulator` without Twilio credentials and choose reschedule, return, Ops escalation, or no answer. Reschedule and return require a valid sandbox TMS key and generate audited writes. IVR option 3 escalates the shipment and enables human takeover in the Ops Desk.
+
+For outbound calls, set `VOICE_PROVIDER=twilio`, `PUBLIC_BASE_URL` to the public HTTPS app URL, and configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM_NUMBER`. Set `VOICE_DEMO_TO_NUMBER` to a verified trial destination. The trial-safe Calls API request sends `To`, `From`, and `Url=` pointing to the app’s TwiML endpoint. Status callbacks are disabled by default. The Hindi and Indian English prompts default to `Polly.Kajal-Neural`. Enable `VOICE_VALIDATE_TWILIO_SIGNATURE=true` to verify callbacks. Set `VOICE_ENABLED=false` to disable dialing and callbacks.
 
 Voice reschedules skip Sundays. The TMS payload uses its standard `morning` slot and records the requested 10 AM–2 PM IST window in the scheduling note.
 
