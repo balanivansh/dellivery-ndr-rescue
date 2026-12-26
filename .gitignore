@@ -1,4 +1,5 @@
 .venv/
+.DS_Store
 .env
 *.db
 !data/demo_seed.db

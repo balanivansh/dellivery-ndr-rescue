@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Activity, CircleDollarSign, Clock3, Contact, CornerUpLeft, Flag, LockKeyhole, Pencil, Save, ShieldCheck, X } from 'lucide-react'
+import { Activity, CircleCheck, CircleDollarSign, Clock3, Contact, CornerUpLeft, Flag, LockKeyhole, Pencil, Save, ShieldCheck, X } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, humanize, money, number, percentage, useResource } from './api'
 import { Brand, Empty, languages, Notice, Section } from './components'
@@ -114,6 +114,7 @@ function LiveOperations({ metrics, error, refreshKey }) {
   const rtoRate = m.contacted ? m.rto_confirmed / m.contacted * 100 : null
   const tiles = [
     ['Total contacted', number(m.contacted), 'Shipments reached', Contact, 'indigo'],
+    ['Resolved', number(m.resolved), 'Shipments with a recorded resolution', CircleCheck, 'green'],
     ['Rescued', m.rescued_pct == null ? '—' : number(m.rescued_pct) + '%', 'Target >70% of contacted', Activity, 'green'],
     ['Median resolution', m.median_time_to_resolve_minutes == null ? '—' : number(m.median_time_to_resolve_minutes) + ' min', 'Target <2 hours', Clock3, 'sky'],
     ['Cost per rescue', money(m.cost_per_rescued_inr), 'Target ≤₹10 per shipment', CircleDollarSign, 'indigo'],

@@ -76,9 +76,9 @@ Use your deployed app URL to create a fresh sandbox batch on Render. Rerunning t
 
 ## Bonus features
 
-- **Google Sheets escalation sync** sends Fatima’s queue through an authenticated webhook, with CSV export available from the Ops Desk.
-- **300-Chat Benchmark** shows read-only evaluation results in Ritu’s dashboard.
-- **Outbound Voice Call Fallback** lets Fatima’s team call an escalated shipment or an open **Customer not reachable** shipment.
+1. **Outbound Voice Call Fallback** supports the default `simulator` mode and outbound Twilio calls with `Polly.Kajal-Neural`.
+2. **Pincode Serviceability Check** verifies the corrected pincode with the TMS before an address update.
+3. **Native Hindi & Tamil Script Replies** use Devanagari for Hindi and Tamil script for Tamil in customer chat.
 
 ### Outbound Voice Call Fallback
 
