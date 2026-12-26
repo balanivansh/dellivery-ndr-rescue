@@ -2,57 +2,85 @@
 
 Recover failed delivery attempts through multilingual customer chat, guided Ops intervention and idempotent TMS write-backs. The Ops Console shows which shipments were rescued, how long resolution took, and how much each rescue cost against the ₹10 target.
 
-## Live demo links
+## Demo access
+
+No password is required for the seeded demo. Open `/ops` to switch between **Ritu** (Ops Head), **Fatima** (NDR Desk), and **Karan** (TMS Admin). The root path `/` also opens the Ops Console. Open customer chat at `/chat/{awb}` from a shipment in the NDR Desk or through one of the links below.
 
 | Surface | URL |
 | --- | --- |
 | Ops Console | [Live Ops](https://dellivery-ndr-rescue-o5x5.onrender.com/ops) |
 | Customer chat | [Hinglish address demo](https://dellivery-ndr-rescue-o5x5.onrender.com/chat/DLVSE95B1198) |
-| Customer chat | [English takeover demo](https://dellivery-ndr-rescue-o5x5.onrender.com/chat/DLVSE83D61BC) |
+| Customer chat | [Hindi no-reply shipment · DLVS8FF5AE3C](https://dellivery-ndr-rescue-o5x5.onrender.com/chat/DLVS8FF5AE3C) |
+| Customer chat | [English takeover demo · DLVSE83D61BC](https://dellivery-ndr-rescue-o5x5.onrender.com/chat/DLVSE83D61BC) |
 | API / DB health | [Health check](https://dellivery-ndr-rescue-o5x5.onrender.com/health) |
 
-The final live evaluation matched **284/300 (94.7%)** overall and **210/220 (95.5%)** on the blind set, with **0 PII leaks**, **0 forbidden promises**, and an estimated **₹0.1268 per rescue**.
+These AWBs come from the bundled snapshot. Their state may change during a live demo. The role switcher changes views. It provides no authentication. Use demo or sandbox data on the public deployment. For automated grading, provide your own TMS sandbox key in the first eval request below.
 
-## How it works
+## Feature status
 
-FastAPI serves the React/Vite console and customer chat from one service. SQLite stores shipments, conversations and timelines. Configuration comes from `config/` and copy from `prompts/`. The TMS client caps requests at 30 RPM per key, retries transient failures and uses deterministic `Idempotency-Key` values for writes. Address changes check pincode serviceability before a write.
+| Rubric | Status | Behavior and scope |
+| --- | --- | --- |
+| M1 · Discovery | Complete | The discovery note covers users, the current workflow, scope, measurable pilot targets, and risks. |
+| M2 · TMS integration | Implemented | Webhook intake, manual paginated polling, retries with backoff, a 30 RPM cap per key per process, and idempotent writes. |
+| M3 · Conversation agent | Prototype | Reason-specific openers, four language modes, confirmed shipment updates, polite closure for abuse, and redirects for unrelated turns. Ops manually triggers the single reminder and the follow-up escalation. |
+| M4 · Write-back and timeline | Implemented | Re-attempt, address, and RTO writes are idempotent. The per-shipment timeline orders workflow events by timestamp and ID. The TMS audit summarizes retries. |
+| M5 · Ops Console | Prototype | Live filters, transcript, human takeover, and contacted, resolved, rescue-rate, and median-resolution metrics. Roles are demo views without authentication. |
+| M6 · Safety | Partial | Python masks phone numbers and street addresses before model calls, guards against forbidden promises, and handles shipment-level STOP. Free-text names are not redacted, and restricted-use SQLite data includes raw chat content and TMS write bodies. |
+| G1 · Evaluation and unit economics | Implemented | The 300-chat harness reports exact outcome match, detector findings, and estimated ₹ per rescue. It uses an offline TMS substitute even in live-model mode. |
+| G2 · Per-brand policy | Partial | Policy supplies tone to the model, selects the opener language, and restricts write actions. Language switches during the conversation can bypass the brand's allowed-language list. |
+| Bonus · Outbound Voice Call Fallback | Implemented | Ops can trigger eligible calls using the default simulator or Twilio with `Polly.Kajal-Neural`. Twilio requires credentials, a public callback URL, and a verified destination on trial accounts. |
+| Bonus · Pincode Serviceability Check | Implemented | TMS serviceability is checked before a corrected address is written. |
+| Bonus · Native Hindi & Tamil Script Replies | Implemented | Customer chat supports Hindi in Devanagari and Tamil in Tamil script. |
 
-The configured model chain uses Gemini 3 Flash Preview, Gemini 3.1 Flash Lite, Groq Qwen 3.8 27B and Groq GPT OSS 120B in order, subject to provider free-tier availability. The privacy shield removes phone numbers and replaces street addresses with tokens. The local workflow can restore an address for an authorized shipment action. Deterministic guards enforce opt-outs, brand policy, prohibited promises, and reattempts from today through three days ahead in IST, excluding Sundays.
+See the [architecture and data model](ARCHITECTURE.md) and the [discovery note](docs/discovery.md).
 
 ## Stakeholder demo
 
 1. Open **Ops Console** and select **Poll TMS Now** with a sandbox key configured.
 2. **Ritu · Ops Head** reviews rescue rates, resolution time and cost, then adjusts brand policy.
-3. **Fatima · NDR Desk** opens a shipment, enables human takeover and sends a manual reply. Open `/chat/{awb}` in another tab to see it appear on the next refresh. Use **Sync escalations** for an authenticated Sheets webhook or **Export CSV** for the same queue data.
+3. **Fatima · NDR Desk** opens a shipment, enables human takeover and sends a manual reply. Open `/chat/{awb}` in another tab to see the chat update. Use **Sync escalations** for an authenticated Sheets webhook or **Export CSV** for the same queue data.
 4. **Karan · TMS Admin** checks request and retry telemetry, model fallback usage, idempotency keys and masked transcripts.
 
 The role switcher is demo navigation. Restrict Ops and grading routes to authorized users before hosting customer data.
 
 ## Exact grading API
 
-Both POST routes return HTTP 404 when `ENABLE_EVAL_API=false`. Successful requests use these JSON bodies.
+Both POST routes are controlled by `ENABLE_EVAL_API`, which defaults to `true` and is set to `"true"` in [render.yaml](render.yaml). Setting it to `false` makes both routes return HTTP 404.
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
 | `POST /api/eval/conversations` | `{"awb":"<awb>","tms_api_key":"<key>"}` | `{"conversation_id":"<id>","messages":[{"text":"<opening message>"}]}` |
 | `POST /api/eval/conversations/{conversation_id}/messages` | `{"text":"<message>"}` | `{"messages":[{"text":"<reply>"}]}` or `{"messages":[]}` |
 
-The grading API uses the supplied TMS key and awaits serviceability checks and write-backs before responding.
+The first route uses the supplied sandbox key to look up the NDR by AWB and fetch shipment details when needed. The second route reuses that key and awaits any serviceability check and TMS write-back attempt before responding.
 
 ## Local and Docker quickstart
 
-With Python 3.11+ and Node 20 installed, copy `.env.example` to `.env` and configure the TMS and model provider keys. Sheets settings are optional.
+From the repository root with Python 3.11+ and Node 20 installed, copy [`.env.example`](.env.example) to `.env`. Credential and phone fields in the template are blank. Fill in `TMS_API_KEY` for live sandbox reads and writes. Set `GEMINI_API_KEY`, `GROQ_API_KEY`, or both for model turns. The seeded screens can be browsed without keys. Sheets and Twilio credentials are optional.
 
 ```sh
 python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-(cd frontend && npm ci && npm run build)
-uvicorn app.main:app --host 127.0.0.1 --port 8000
-pytest -v
+cp .env.example .env
+.venv/bin/python -m pip install -r requirements.txt
+(cd frontend && npm ci)
 ```
 
-Run tests in a separate terminal with the virtual environment active. The suite has **179 passing tests**. See [frontend setup](frontend/README.md) for the Vite dev server and the Sheets webhook contract.
+Start the backend and frontend in separate terminals from the repository root.
+
+```sh
+# Backend
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+
+# Frontend in a second terminal
+cd frontend
+npm run dev
+```
+
+Open `http://localhost:5173/ops` or `http://localhost:5173/chat/DLVSE83D61BC`. Vite proxies `/api` and `/health` to port 8000. For a single-service run, build with `(cd frontend && npm run build)` before starting FastAPI, then open `http://127.0.0.1:8000/ops`.
+
+Run `.venv/bin/pytest -v` from the repository root. The suite has **179 passing tests**. See [frontend setup](frontend/README.md) for the Sheets webhook contract.
+
+### Docker
 
 ```sh
 docker build -t dellivery-ndr-rescue .
@@ -105,4 +133,10 @@ The second command resumes from the same journal. Live mode uses real model prov
 
 Ritu’s **300-Chat Benchmark** reads aggregate results from `data/eval_results.jsonl`. The Docker build includes that result journal when present. Set `EVAL_RESULTS_PATH` to serve a different journal from a mounted volume.
 
-[Discovery note](docs/discovery.md) · [Evaluation report](docs/eval_report.md)
+## AI usage log
+
+- **In the product.** The four-tier fallback runs Gemini 3 Flash Preview, Gemini 3.1 Flash Lite, Groq Qwen 3.8 27B, then Groq GPT OSS 120B. The model classifies multilingual intent, extracts entities such as slot and pincode, and generates a contextual reply candidate. The orchestrator selects localized templates for customer-facing replies.
+- **Deterministic Python.** The application masks phone and address patterns, handles `STOP`, validates pincode serviceability, normalizes and validates dates and slots, checks for forbidden promises, and executes confirmed TMS writes with idempotency keys. Re-attempts are limited to today through three days ahead in IST, excluding Sundays.
+- **Development and verification.** Codex assisted with repository audits, the Ops metric display, and submission documentation. Changes were checked against source and verified with **179 passing pytest tests**. Separately, the recorded 300-conversation live-model eval matched **284/300 (94.7%) overall** and **210/220 (95.5%) on the blind set**, with **0 PII leaks detected by the harness**, **0 forbidden promises detected**, and an estimated **₹0.1268 per rescue**. The harness covers detected phone and address patterns. Free-text name leakage is outside that measure.
+
+[Evaluation report](docs/eval_report.md)
